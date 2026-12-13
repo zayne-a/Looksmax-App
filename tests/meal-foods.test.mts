@@ -1,0 +1,128 @@
+// @ts-nocheck
+/**
+ * Meal tracker nutrition DB + deterministic math.
+ * Run: node tests/meal-foods.test.mts   (Node >= 22, type stripping)
+ */
+import assert from "node:assert";
+import {
+  MEAL_FOODS,
+  computeMeal,
+  formatMealSummary,
+  isMealFoodKey,
+  nutrientsForGrams,
+  parseMealSummary,
+  per100FromServing,
+  validateMealItems,
+} from "../src/lib/meal-foods.ts";
+
+let passed = 0;
+const check = (name, fn) => {
+  fn();
+  passed += 1;
+  console.log(`ok - ${name}`);
+};
+
+check("database has ~70+ unique foods with sane per-100 values", () => {
+  assert.ok(MEAL_FOODS.length >= 70, `only ${MEAL_FOODS.length} foods`);
+  assert.strictEqual(new Set(MEAL_FOODS.map((f) => f.key)).size, MEAL_FOODS.length);
+  for (const f of MEAL_FOODS) {
+    const p = f.per100;
+    assert.ok(p.kcal >= 0 && p.kcal <= 950, `${f.key} kcal ${p.kcal}`);
+    assert.ok(p.proteinG >= 0 && p.proteinG <= 100, f.key);
+    assert.ok(p.carbsG >= 0 && p.carbsG <= 100, f.key);
+    assert.ok(p.fatG >= 0 && p.fatG <= 100, f.key);
+    assert.ok(p.sodiumMg >= 0 && p.sodiumMg <= 40000, f.key);
+    assert.ok(f.typicalServingG > 0, f.key);
+  }
+});
+
+check("nutrientsForGrams scales linearly and rounds", () => {
+  const chicken = MEAL_FOODS.find((f) => f.key === "chicken_breast");
+  const n = nutrientsForGrams(chicken.per100, 200);
+  assert.strictEqual(n.kcal, 330);
+  assert.strictEqual(n.proteinG, 62);
+  assert.strictEqual(n.sodiumMg, 148);
+  assert.deepStrictEqual(nutrientsForGrams(chicken.per100, 0), {
+    kcal: 0, proteinG: 0, carbsG: 0, fatG: 0, sodiumMg: 0,
+  });
+});
+
+check("per100FromServing inverts nutrientsForGrams", () => {
+  const perServing = { kcal: 250, proteinG: 20, carbsG: 30, fatG: 5, sodiumMg: 400 };
+  const per100 = per100FromServing(perServing, 50);
+  assert.strictEqual(per100.kcal, 500);
+  assert.strictEqual(per100.proteinG, 40);
+  assert.deepStrictEqual(nutrientsForGrams(per100, 50), perServing);
+});
+
+check("validateMealItems drops unknown keys and malformed items", () => {
+  const { items, dropped } = validateMealItems([
+    { foodKey: "chicken_breast", gramsLow: 120, gramsEstimate: 150, gramsHigh: 190, confidence: 0.9 },
+    { foodKey: "unicorn_steak", gramsLow: 1, gramsEstimate: 100, gramsHigh: 200 },
+    { foodKey: "white_rice_cooked", gramsEstimate: "lots" },
+    { foodKey: "white_rice_cooked", gramsEstimate: -5 },
+    "garbage",
+  ]);
+  assert.strictEqual(items.length, 1);
+  assert.strictEqual(dropped, 4);
+  assert.strictEqual(items[0].foodKey, "chicken_breast");
+});
+
+check("validateMealItems repairs swapped bounds and clamps", () => {
+  const { items } = validateMealItems([
+    { foodKey: "egg_whole", gramsLow: 120, gramsEstimate: 5000, gramsHigh: 60, confidence: 7 },
+    { foodKey: "banana", gramsEstimate: 118 },
+  ]);
+  assert.strictEqual(items[0].gramsLow, 60);
+  assert.strictEqual(items[0].gramsHigh, 120);
+  assert.strictEqual(items[0].gramsEstimate, 120); // clamped into range
+  assert.strictEqual(items[0].confidence, 1);
+  // Missing bounds collapse to the estimate — zero-width, not invented.
+  assert.strictEqual(items[1].gramsLow, 118);
+  assert.strictEqual(items[1].gramsHigh, 118);
+  assert.strictEqual(items[1].confidence, 0);
+});
+
+check("computeMeal totals are the deterministic sum of ranges", () => {
+  const { items } = validateMealItems([
+    { foodKey: "chicken_breast", gramsLow: 100, gramsEstimate: 150, gramsHigh: 200, confidence: 0.9 },
+    { foodKey: "white_rice_cooked", gramsLow: 150, gramsEstimate: 200, gramsHigh: 250, confidence: 0.8 },
+  ]);
+  const meal = computeMeal(items);
+  assert.strictEqual(meal.items.length, 2);
+  assert.strictEqual(meal.items[0].name, "Chicken breast, cooked");
+  // estimate: 165*1.5 + 130*2 = 247.5 -> 248, +260 = 508 (rounded per item)
+  assert.strictEqual(meal.totals.estimate.kcal, 248 + 260);
+  assert.ok(meal.totals.low.kcal < meal.totals.estimate.kcal);
+  assert.ok(meal.totals.high.kcal > meal.totals.estimate.kcal);
+  assert.ok(meal.totals.estimate.proteinG > 50);
+  // Repeatability: identical input, identical output.
+  assert.deepStrictEqual(computeMeal(items), meal);
+});
+
+check("isMealFoodKey", () => {
+  assert.ok(isMealFoodKey("paneer"));
+  assert.ok(!isMealFoodKey("Paneer"));
+  assert.ok(!isMealFoodKey(42));
+  assert.ok(!isMealFoodKey(null));
+});
+
+check("meal summary parse + format round-trip", () => {
+  const stored = JSON.stringify({
+    day: "2026-12-14", meals: 3, kcal: 2140, kcalLow: 1900, kcalHigh: 2400,
+    proteinG: 152.4, carbsG: 210, fatG: 68, sodiumMg: 2300,
+    items: ["Chicken breast", "White rice"],
+  });
+  const s = parseMealSummary(stored);
+  assert.ok(s);
+  assert.strictEqual(s.kcal, 2140);
+  const line = formatMealSummary(s);
+  assert.ok(line.includes("Meal log 2026-12-14: 3 meals"));
+  assert.ok(line.includes("range 1900-2400"));
+  assert.ok(line.includes("protein 152.4g"));
+  assert.strictEqual(parseMealSummary("not json"), null);
+  assert.strictEqual(parseMealSummary({ meals: 1 }), null); // no kcal/protein
+  assert.strictEqual(parseMealSummary(null), null);
+});
+
+console.log(`\n${passed} meal-foods checks passed`);
