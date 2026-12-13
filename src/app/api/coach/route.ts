@@ -4,6 +4,11 @@ import { createClient } from "@supabase/supabase-js";
 import { fallbackConfigured, openFallbackStream } from "@/lib/ai-providers";
 import { MAX_VOICE, COACH_LAYER } from "@/lib/max-voice";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
+import {
+  formatMealSummary,
+  mealSummaryKey,
+  parseMealSummary,
+} from "@/lib/meal-foods";
 
 /**
  * The Ascend Coach — a subscriber-only AI chat that knows the user's
@@ -273,12 +278,29 @@ async function buildContext(admin: Admin, userId: string): Promise<string> {
       .map(
         (l) =>
           `${l.day}: ${Object.entries(l.answers ?? {})
+            // Meal-tracker keys get their own context lines below;
+            // dumping their raw JSON here would only add noise.
+            .filter(([k]) => !k.startsWith("meal_"))
             .map(([k, v]) => `${k}=${v}`)
             .join(", ")}`
       )
       .filter((s) => s.length > 12);
     if (recentAnswers.length)
       lines.push(`Recent daily answers — ${recentAnswers.join(" | ")}`);
+    // Meal tracker: the client persists each day's totals as a JSON
+    // string under answers[meal_summary_<day>]. Surface the most
+    // recent days so the coach can talk protein/calories from real
+    // logged meals, not guesses. Context only — voice unchanged.
+    const mealLines = logs
+      .map((l) => {
+        const summary = parseMealSummary(
+          (l.answers ?? {})[mealSummaryKey(l.day)]
+        );
+        return summary ? formatMealSummary({ ...summary, day: l.day }) : null;
+      })
+      .filter((s): s is string => s !== null)
+      .slice(0, 3);
+    if (mealLines.length) lines.push(mealLines.join("\n"));
   }
   return lines.join("\n");
 }
