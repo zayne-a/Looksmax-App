@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { SUPPORT_AVATAR } from "@/lib/support-avatar";
 
 /**
- * Max — the Mewmax support guide (Zayne, 2026-10-21; homepage-only
+ * Max — the MewMax support guide (Zayne, 2026-10-21; homepage-only
  * rework 2026-10-22). Max lives on the MAIN HOMEPAGE only: he pops in
  * as a tidy Ask Max pill fixed bottom-right with safe-area spacing.
  * Answers come from /api/support, which
@@ -19,12 +19,14 @@ const QUICK = [
   "How does the scan work?",
   "What do I get for free?",
   "How much is Pro?",
-  "Why was my photo rejected?",
+  "Why do photo warnings appear?",
+  "Is the meal tracker live?",
+  "What is in the Vault?",
   "How can I earn with the creator program?",
 ];
 
 const GREETING =
-  "Hey, I'm Max — I know Mewmax inside out. Ask me anything about the scan, plans, pricing or protocols.";
+  "Hey, I'm Max, MewMax support. Ask me about the AI PSL scan, free vs Pro, pricing, your daily plan, the Vault, or the creator program.";
 
 
 /* Render an assistant message in Max's formatted voice (2026-10-22):
@@ -58,7 +60,7 @@ function linkify(text: string, keyBase: string): ReactNode[] {
   while ((m = LINK_RE.exec(text)) !== null) {
     if (m.index > last) parts.push(stripMarks(text.slice(last, m.index)));
     const anchorCls =
-      "font-semibold text-gold-deep underline decoration-gold-deep/50 underline-offset-2 transition hover:text-ink";
+      "font-semibold text-gold-deep underline decoration-gold-deep/50 underline-offset-2 transition hover:text-bone";
     if (m[1] && m[2]) {
       parts.push(
         <a
@@ -120,8 +122,8 @@ function renderInline(text: string, keyBase: string): ReactNode[] {
         key={`${keyBase}-b${k++}`}
         className={
           statLike
-            ? "rounded bg-gold/25 px-1 py-px font-bold text-ink"
-            : "font-bold text-ink"
+            ? "rounded bg-gold/25 px-1 py-px font-bold text-bone"
+            : "font-bold text-bone"
         }
       >
         {linkify(inner, `${keyBase}-bi${k}`)}
@@ -137,7 +139,7 @@ function renderInline(text: string, keyBase: string): ReactNode[] {
 const isLabel = (label: string) =>
   (label.match(/[A-Z]/g) ?? []).length >= 2;
 
-const LABEL_CLS = "font-semibold uppercase tracking-wide text-gold-deep";
+const LABEL_CLS = "font-semibold uppercase tracking-wide text-gold-soft";
 
 function renderRichText(text: string): ReactNode {
   try {
@@ -255,24 +257,24 @@ export default function SupportChat() {
         <button
           onClick={() => setView("open")}
           aria-label="Ask Max, the MewMax support guide"
-          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-5 z-50 flex items-center gap-2.5 rounded-full border border-ink/10 bg-bone py-2 pl-2 pr-4 shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition hover:bg-gold-soft"
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-5 z-50 flex items-center gap-2.5 rounded-full border border-bone/15 bg-ink-2 py-2 pl-2 pr-4 shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition hover:bg-ink-3"
         >
           <span className="relative block h-8 w-8 shrink-0">
             <span className="block h-full w-full overflow-hidden rounded-full">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={SUPPORT_AVATAR} alt="" draggable={false} className="h-full w-full object-cover" />
             </span>
-            <span className="absolute bottom-0 right-0 z-10 h-2.5 w-2.5 rounded-full border-2 border-bone bg-emerald-500" />
+            <span className="absolute bottom-0 right-0 z-10 h-2.5 w-2.5 rounded-full border-2 border-ink-2 bg-gold" />
           </span>
-          <span className="text-sm font-semibold text-ink">Ask Max</span>
+          <span className="text-sm font-semibold text-bone">Ask Max</span>
         </button>
       )}
 
       {view !== "closed" && (
         <div
-          className={`fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-50 flex h-[min(560px,calc(100dvh-2.5rem))] w-[min(380px,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-ink/10 bg-bone text-ink shadow-[0_24px_60px_rgba(0,0,0,0.6)] sm:right-5 ${view === "closing" ? "max-panel-out" : "max-panel-in"}`}
+          className={`fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-50 flex h-[min(560px,calc(100dvh-2.5rem))] w-[min(340px,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-bone/10 bg-ink-2 text-bone shadow-[0_24px_60px_rgba(0,0,0,0.6)] sm:right-5 ${view === "closing" ? "max-panel-out" : "max-panel-in"}`}
         >
-          <div className="flex items-center gap-3 border-b border-ink/10 px-4 py-3">
+          <div className="flex items-center gap-3 border-b border-bone/10 px-4 py-3">
             <span className="relative block h-10 w-10 shrink-0">
               <span className="block h-full w-full overflow-hidden rounded-full">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -282,25 +284,25 @@ export default function SupportChat() {
                   className="h-full w-full object-cover"
                 />
               </span>
-              <span className="absolute bottom-0 right-0 z-10 h-2.5 w-2.5 rounded-full border-2 border-bone bg-emerald-500" />
+              <span className="absolute bottom-0 right-0 z-10 h-2.5 w-2.5 rounded-full border-2 border-ink-2 bg-gold" />
             </span>
             <div className="min-w-0 flex-1 leading-tight">
-              <p className="text-sm font-bold text-ink">Max</p>
-              <p className="text-[11px] text-ink/60">
-                Mewmax support guide — plans, pricing, protocols, fixes
+              <p className="text-sm font-bold text-bone">Max</p>
+              <p className="text-[11px] text-bone/60">
+                MewMax support — scan, pricing, plan, Vault, fixes
               </p>
             </div>
             <button
               onClick={close}
               aria-label="Close support chat"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/15 text-ink/60 transition hover:text-ink"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-bone/15 text-bone/60 transition hover:text-bone"
             >
               ✕
             </button>
           </div>
 
           <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-            <div className="max-w-[85%] rounded-2xl rounded-bl-md bg-ink/5 px-3.5 py-2.5 text-sm leading-relaxed text-ink">
+            <div className="max-w-[85%] rounded-2xl rounded-bl-md bg-ink-3 px-3.5 py-2.5 text-sm leading-relaxed text-bone">
               {GREETING}
             </div>
             {msgs.map((m, i) => (
@@ -308,15 +310,15 @@ export default function SupportChat() {
                 key={i}
                 className={
                   m.role === "user"
-                    ? "ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-gold/25 px-3.5 py-2.5 text-sm leading-relaxed text-ink"
-                    : "max-w-[85%] rounded-2xl rounded-bl-md bg-ink/5 px-3.5 py-2.5 text-sm leading-relaxed text-ink"
+                    ? "ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-gold/20 px-3.5 py-2.5 text-sm leading-relaxed text-bone"
+                    : "max-w-[85%] rounded-2xl rounded-bl-md bg-ink-3 px-3.5 py-2.5 text-sm leading-relaxed text-bone"
                 }
               >
                 {m.role === "model" ? renderRichText(m.content) : m.content}
               </div>
             ))}
             {busy && (
-              <div className="max-w-[60%] rounded-2xl rounded-bl-md bg-ink/5 px-3.5 py-2.5 text-sm text-ink/60">
+              <div className="max-w-[60%] rounded-2xl rounded-bl-md bg-ink-3 px-3.5 py-2.5 text-sm text-bone/60">
                 Max is typing…
               </div>
             )}
@@ -326,7 +328,7 @@ export default function SupportChat() {
                   <button
                     key={q}
                     onClick={() => void send(q)}
-                    className="rounded-full border border-gold-deep/40 px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-gold/20"
+                    className="rounded-full border border-gold/40 px-3 py-1.5 text-xs font-semibold text-bone transition hover:bg-gold/15"
                   >
                     {q}
                   </button>
@@ -336,7 +338,7 @@ export default function SupportChat() {
           </div>
 
           <form
-            className="flex items-center gap-2 border-t border-ink/10 p-3"
+            className="flex items-center gap-2 border-t border-bone/10 p-3"
             onSubmit={(e) => {
               e.preventDefault();
               void send(input);
@@ -347,7 +349,7 @@ export default function SupportChat() {
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask Max about the app…"
               maxLength={800}
-              className="h-11 flex-1 rounded-full border border-ink/15 bg-white/60 px-4 text-sm text-ink outline-none placeholder:text-ink/45 focus:border-gold-deep"
+              className="h-11 flex-1 rounded-full border border-bone/15 bg-ink-3 px-4 text-sm text-bone outline-none placeholder:text-bone/45 focus:border-gold"
             />
             <button
               type="submit"
