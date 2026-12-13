@@ -1,6 +1,4 @@
 import { redirect } from "next/navigation";
-
-/** The comparison page lives at /why-ascend; keep old links working. */
-export default function WorthItRedirect() {
-  redirect("/why-ascend");
-}
+// The web funnel was removed: scanning, quiz, plan and coach live in
+// the MewMax app. Old links land on the product site instead.
+export default function RemovedWebFunnelPage() { redirect("/learn"); }

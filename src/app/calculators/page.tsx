@@ -1455,10 +1455,10 @@ export default function CalculatorsPage() {
             skin, diet, exercise, and style.
           </p>
           <Link
-            href="/quiz"
+            href="/#app"
             className="btn-gold mt-6 inline-block rounded-full px-8 py-3.5 text-base font-bold"
           >
-            Get your full AI plan →
+            Get the app →
           </Link>
         </div>
       </Reveal>
