@@ -1,0 +1,7 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+export const metadata: Metadata = { title: "Cookies | MewMax", description: "How MewMax uses cookies and local storage.", alternates: { canonical: "/cookies" } };
+export default function Page(){ return(<article className="mx-auto max-w-3xl px-5 py-14 sm:px-8 lg:py-20">
+<p className="text-sm font-semibold text-gold">Cookies</p>
+<h1 className="font-display mt-4 text-5xl font-semibold leading-[.95] tracking-tight">Cookies, kept minimal.</h1>
+<p className="mt-6 leading-relaxed text-muted">Last updated December 2026.</p><section className="mt-10"><h2 className="font-display text-2xl font-semibold tracking-tight">What we use</h2><p className="mt-4 leading-relaxed text-muted">The website uses essential storage to keep you signed in, remember preferences and keep the service secure. We do not use advertising cookies and we do not sell browsing data.</p></section><section className="mt-10"><h2 className="font-display text-2xl font-semibold tracking-tight">Analytics</h2><p className="mt-4 leading-relaxed text-muted">Where measurement is used, it is to understand whether pages work and load fast, not to build advertising profiles of you.</p></section><section className="mt-10"><h2 className="font-display text-2xl font-semibold tracking-tight">Control</h2><p className="mt-4 leading-relaxed text-muted">You can clear cookies and site data in your browser at any time. Essential sign-in storage will simply ask you to log in again.</p></section></article>); }
