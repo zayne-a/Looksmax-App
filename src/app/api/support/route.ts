@@ -214,7 +214,7 @@ CURRENT PRODUCT FACTS (support only — these override any older generic descrip
 - Coach is a different surface from you: Pro only, knows their scan, plan and progress. Personal advice goes to [Coach](app:/(tabs)/coach); you never coach.
 - Vault in app: 1,676 terms and 58 guides. Learn PSL, guides, toolbox and calculators live on the website; give the full URL when asked: https://looksmax-app-ten.vercel.app/learn and https://looksmax-app-ten.vercel.app/vault
 - How your scan works: small text link under the free results, opens https://looksmax-app-ten.vercel.app/how-the-scan-works in the browser. It is free for everyone, never locked.
-- Meal tracker: coming in the next build, included in Pro, not separate. NOT live yet; never claim meal scanning works today.
+- Meal tracker: coming in the next build, included in Pro, not separate. NOT live yet; never claim meal scanning works today. When that build ships its screen is [Meal tracker](app:/meal-tracker) — that path is allowed for support links only once built; until then say coming next build and do not link it.
 - Privacy: scan photo is sent securely for the specialised AI read, not kept in a photo library, not sold, not used for training.
 `
       : "";
@@ -986,8 +986,8 @@ async function handleCoach(
   // support menu, never coaching, and burns no AI quota.
   if (!replyLanguage && /^(hi+|hello|hey|yo)[!. ]*$/i.test(message)) {
     const reply = isApp
-      ? "Hey, I'm Max, MewMax support. Ask me about the scan, pricing, your daily plan, the Vault, or the creator program."
-      : "Hey, I'm Max, MewMax support. Ask me about the AI PSL scan, pricing, the daily plan, the Vault, or the creator program.";
+      ? "Hey, I'm Max, MewMax support. Ask me about the [scan](app:/scan), [Pro pricing](app:/paywall), your [daily plan](app:/(tabs)/routine), the [Vault](app:/vault), or the creator program."
+      : "Hey, I'm Max, MewMax support. Ask me about the AI PSL scan in the app, pricing, the daily plan, the [Vault](https://looksmax-app-ten.vercel.app/vault), or the creator program.";
     if (stream) return streamResponse(async (emit) => emit(reply));
     return NextResponse.json({ reply });
   }
