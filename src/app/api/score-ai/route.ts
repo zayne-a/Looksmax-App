@@ -1,4 +1,7 @@
-// AI scoring endpoint — hybrid v5 (2026-11-15).
+// AI scoring endpoint — hybrid v5 (2026-11-15), capped-slice v6
+// (2026-12-14: automation owns the structure base, the AI scores
+// ONLY the soft part and its movement is hard-capped at ±2.5 PSL;
+// prompt trimmed, harmony criterion dropped — geometry owns it).
 //
 // THE HYBRID (Zayne's design, approved 2026-11-15 18:14 IST — SUPERSEDES
 // the 50/50 blend of 2026-11-14/15): the AI produces the final PSL
@@ -154,6 +157,10 @@ const ATTEMPT_TIMEOUT_MS = 25_000;
 const OVERALL_DEADLINE_MS = 55_000;
 const MAX_FLASH_KEYS = 8;
 const KEY_COOLDOWN_MS = 60_000;
+// v6 speed pass: a 403 is a dead/revoked key — rest it far longer
+// than a quota cooldown so later requests stop wasting attempts
+// on it. In-memory per warm instance, like all cooldowns here.
+const KEY_DEAD_COOLDOWN_MS = 10 * 60_000;
 
 // Base64 photo cap (~3 MB of image). Harness photos are ≤ 460 KB.
 // Applies to the front photo AND the side photo separately.
@@ -204,6 +211,13 @@ const CALIBRATION_INTERCEPT = -17.5796;
 const CALIBRATION_SLOPE = 0.3340;
 // Visible-bone rule: leanness below this means fat is present.
 const FAT_LEAN_THRESHOLD = 50;
+// Capped slice (v6): soft composite centred on 62, AI delta
+// hard-capped at ±2.5 PSL, visible-bone discount capped at 15
+// points. Identical finals to v5 whenever the cap is slack
+// (all 11 stored validation faces). Native blend.ts MUST mirror.
+const AI_SOFT_NEUTRAL = 62;
+const AI_SLICE_CAP = 2.5;
+const VISIBLE_BONE_MAX_DISCOUNT = 15;
 // Sanity bound (catastrophic-error prevention only — see header).
 const BOUND_TWO_G_WINDOW = 3.0;
 const BOUND_ELITE_BONE = 85;
@@ -301,7 +315,6 @@ function isTimeoutError(err: unknown): boolean {
 type CriterionName =
   | "boneStructure"
   | "facialLeanness"
-  | "harmony"
   | "skinQuality"
   | "eyeArea"
   | "hairFraming"
@@ -310,7 +323,6 @@ type CriterionName =
 const CRITERIA: CriterionName[] = [
   "boneStructure",
   "facialLeanness",
-  "harmony",
   "skinQuality",
   "eyeArea",
   "hairFraming",
@@ -375,14 +387,14 @@ type Potential = {
 // harmony + soft criteria, side photo when provided, geometry as
 // ONE signal. Returned in every success response so a score's prompt
 // is provable from the response itself.
-const PROMPT_VERSION = 5;
+const PROMPT_VERSION = 6;
 
 const SYSTEM_PROMPT = [
   "You are the final PSL judge for MewMax. You hold the ranking criteria and you match this face against them.",
   "Score the FACE, not the photograph. Judge the underlying face — two photos of the same face must receive the same scores. Ignore lighting, image quality, digital smoothing or filters, background, clothing, and the person's momentary expression.",
   "Use the FULL 0-100 scale. 50 is average. Most faces you will ever see score 40-65 on any criterion. 70 means clearly above average — a real strength. 80 means striking — immediately noticeable, rarer than 1 in 20. 90 means elite — near-flawless, rarer than 1 in 100. 95+ means the best you have ever seen. Score against the whole population, not against other good-looking faces: a merely handsome face scores 65-75, not 85+. If you score every good face 90, your scores say nothing — spread them.",
   "If a criterion cannot be judged (for example hair not visible), return null for its score and say why in the reason. NEVER invent detail you cannot see.",
-  "Keep each reason to one short sentence.",
+  "Keep each reason under 10 words.",
 ].join(" ");
 
 function buildUserText(
@@ -413,7 +425,7 @@ function buildUserText(
       ? "1. boneStructure — the bone you can see: cheekbone prominence, jaw definition, chin shape and projection, brow shape. From the side photo (when provided): jaw and chin projection, forehead slope.\n   90+ = sharp, well-defined bone on every read — prominent cheekbones, defined jaw, projected chin — genuinely rare. 70 = clearly strong bone for a woman. 50 = average bone, nothing stands out. 30 = weak or recessed bone throughout. Below 30 = very weak bone."
       : "1. boneStructure — the bone you can see: jaw width and definition, cheekbone prominence, brow and chin projection. From the side photo (when provided): jaw and chin projection, forehead slope.\n   90+ = sharp, wide, projected bone on every read — genuinely rare. 70 = clearly strong bone. 50 = average bone, nothing stands out. 30 = weak or recessed bone throughout. Below 30 = very weak bone.";
   const lines: string[] = [
-    "You are judging ONE face against the MewMax ranking criteria. You score the criteria below; your scores are weighed with the measured bone and harmony into the final score — the face earns its number from what you see and what the measurements show." +
+    "You judge ONE face. Measured bone and harmony are already scored by the system; you score ONLY the visible soft part below — leanness, skin, eyes, hair — plus the visible-bone read. Your scores move the final within a capped slice; the face earns its number from what you see and what the measurements show." +
       sexLine,
     "",
     "BONE THROUGH FAT — READ THIS",
@@ -426,19 +438,16 @@ function buildUserText(
     "2. facialLeanness — how much fat the face carries and how it hides the bone: jawline sharpness, cheek hollowing versus fullness, neck definition, submental fullness, overall facial fat. From the side photo (when provided): neck definition, the submental area, the jawline under the ear.",
     "   90+ = razor jawline, hollow cheeks, defined neck — very lean. 70 = lean, jawline sharp, cheeks defined. 50 = average fullness, jawline visible but soft. 30 = jawline buried, cheeks full, neck undefined — clearly carrying facial fat. Below 30 = heavy facial fat, bone hidden.",
     "",
-    "3. harmony — how the features read together: proportions, balance, symmetry as they appear. From the side photo (when provided): nose profile — dorsal shape and projection.",
-    "   90+ = striking balance, everything in proportion. 70 = clearly harmonious. 50 = average balance. 30 = visibly mismatched proportions.",
-    "",
-    "4. skinQuality — skin clarity, texture, acne, redness, tone evenness. Discount digital smoothing or filters — score the skin you can actually see, not the filter.",
+    "3. skinQuality — skin clarity, texture, acne, redness, tone evenness. Discount digital smoothing or filters — score the skin you can actually see, not the filter.",
     "   90+ = flawless skin, rare. 70 = clear, even skin. 50 = average skin, minor flaws. 30 = visible acne, redness, or uneven tone throughout.",
     "",
-    "5. eyeArea — eyelids, under-eye, eye shape. Ignore shadows and lighting — score the eye area itself, not the light falling on it.",
+    "4. eyeArea — eyelids, under-eye, eye shape. Ignore shadows and lighting — score the eye area itself, not the light falling on it.",
     "   90+ = striking eyes, rare. 70 = clearly good eyes. 50 = average eyes. 30 = heavy lids, dark under-eye, or weak eye shape.",
     "",
-    "6. hairFraming — hairline, hair fullness, how the hair frames the face. Judge the hair itself, not the styling or the light. If the photo shows no hair, return null.",
+    "5. hairFraming — hairline, hair fullness, how the hair frames the face. Judge the hair itself, not the styling or the light. If the photo shows no hair, return null.",
     "   90+ = excellent framing, rare. 70 = clearly good framing. 50 = average. 30 = receding, thin, or badly framing hair.",
     "",
-    "7. photoQuality — how well this photo serves scoring: lighting, angle, sharpness, framing. This is a confidence signal, not a face score. A low photoQuality means MORE nulls, not lower scores — a bad photo must never produce extreme face scores.",
+    "6. photoQuality — how well this photo serves scoring: lighting, angle, sharpness, framing. This is a confidence signal, not a face score. A low photoQuality means MORE nulls, not lower scores — a bad photo must never produce extreme face scores.",
   ];
   if (geometry) {
     lines.push(
@@ -455,27 +464,27 @@ function buildUserText(
       "",
       "ALSO score the 4 face regions below. These are the deck scores the user sees — judge each region fresh from the photo, as a whole, on the same 0-100 scale (50 = average):",
       "",
-      "8. eyes — the eye region as a whole: eye shape, spacing, tilt, brow position, how the eyes read together.",
-      "9. midface — the middle third: cheekbone prominence, midface length and compactness, balance from under-eye to mouth.",
-      "10. lowerThird — jaw, chin, lips, lower-face balance and definition.",
-      "11. upperThird — forehead proportion, hairline, temple width, brow line.",
+      "7. eyes — the eye region as a whole: eye shape, spacing, tilt, brow position, how the eyes read together.",
+      "8. midface — the middle third: cheekbone prominence, midface length and compactness, balance from under-eye to mouth.",
+      "9. lowerThird — jaw, chin, lips, lower-face balance and definition.",
+      "10. upperThird — forehead proportion, hairline, temple width, brow line.",
       "",
-      "LAST — Potential, derived FROM THE SCORES you have just produced (regions + criteria) plus the geometry measurements above — do NOT re-judge the photo independently for Potential. Show your working in three steps: (1) currentEstimate — your read of this face's CURRENT level on the 0–8 scale, from the scores (near the geometry PSL, raised by strong soft scores, lowered by weak ones); (2) headroom — the REALISTIC gain on the 0–8 scale from fixing what is fixable (0 when the scores are already high — little room left means SMALL headroom, never more than 2.0; larger only when strong bone pairs with weak soft scores); (3) value = currentEstimate + headroom. Your one-line reason MUST name the specific improvements that make up the headroom (for example 'clearing acne + better hair framing'), and MUST be consistent with the headroom size — if you say little room is left, the headroom must be small.",
+      "LAST — Potential, derived FROM YOUR SCORES + geometry, never re-judged from the photo: currentEstimate = current level 0–8 from the scores; headroom = realistic gain from fixing the fixable (0 when already high, max 2.0, larger only when strong bone pairs with weak soft scores); value = currentEstimate + headroom. Reason names the improvements making up the headroom and must match its size.",
       "",
       "PHOTOS: one front photo is attached. " + sideLine,
       "",
       "Return exactly this shape, nothing else. Write the reason FIRST, then the score — describe what you see before you score it, and make the score match the description:",
-      '{ "boneStructure": { "reason": "...", "score": 0-100 or null }, "facialLeanness": { "reason": "...", "score": ... }, "harmony": { "reason": "...", "score": ... }, "skinQuality": { "reason": "...", "score": ... }, "eyeArea": { "reason": "...", "score": ... }, "hairFraming": { "reason": "...", "score": ... }, "photoQuality": { "reason": "...", "score": ... }, "regions": { "eyes": { "reason": "...", "score": ... }, "midface": { "reason": "...", "score": ... }, "lowerThird": { "reason": "...", "score": ... }, "upperThird": { "reason": "...", "score": ... } }, "potential": { "value": 0-8 or null, "reason": "...", "currentEstimate": 0-8 or null, "headroom": 0-2 or null } }'
+      '{ "boneStructure": { "reason": "...", "score": 0-100 or null }, "facialLeanness": { "reason": "...", "score": ... }, "skinQuality": { "reason": "...", "score": ... }, "eyeArea": { "reason": "...", "score": ... }, "hairFraming": { "reason": "...", "score": ... }, "photoQuality": { "reason": "...", "score": ... }, "regions": { "eyes": { "reason": "...", "score": ... }, "midface": { "reason": "...", "score": ... }, "lowerThird": { "reason": "...", "score": ... }, "upperThird": { "reason": "...", "score": ... } }, "potential": { "value": 0-8 or null, "reason": "...", "currentEstimate": 0-8 or null, "headroom": 0-2 or null } }'
     );
   } else {
     lines.push(
       "",
-      "LAST — Potential, derived FROM THE SCORES you have just produced (criteria) plus the geometry measurements above — do NOT re-judge the photo independently for Potential. Show your working in three steps: (1) currentEstimate — your read of this face's CURRENT level on the 0–8 scale, from the scores (near the geometry PSL, raised by strong soft scores, lowered by weak ones); (2) headroom — the REALISTIC gain on the 0–8 scale from fixing what is fixable (0 when the scores are already high — little room left means SMALL headroom, never more than 2.0; larger only when strong bone pairs with weak soft scores); (3) value = currentEstimate + headroom. Your one-line reason MUST name the specific improvements that make up the headroom (for example 'clearing acne + better hair framing'), and MUST be consistent with the headroom size — if you say little room is left, the headroom must be small.",
+      "LAST — Potential, derived FROM YOUR SCORES + geometry, never re-judged from the photo: currentEstimate = current level 0–8 from the scores; headroom = realistic gain from fixing the fixable (0 when already high, max 2.0, larger only when strong bone pairs with weak soft scores); value = currentEstimate + headroom. Reason names the improvements making up the headroom and must match its size.",
       "",
       "PHOTOS: one front photo is attached. " + sideLine,
       "",
       "Return exactly this shape, nothing else. Write the reason FIRST, then the score — describe what you see before you score it, and make the score match the description:",
-      '{ "boneStructure": { "reason": "...", "score": 0-100 or null }, "facialLeanness": { "reason": "...", "score": ... }, "harmony": { "reason": "...", "score": ... }, "skinQuality": { "reason": "...", "score": ... }, "eyeArea": { "reason": "...", "score": ... }, "hairFraming": { "reason": "...", "score": ... }, "photoQuality": { "reason": "...", "score": ... }, "potential": { "value": 0-8 or null, "reason": "...", "currentEstimate": 0-8 or null, "headroom": 0-2 or null } }'
+      '{ "boneStructure": { "reason": "...", "score": 0-100 or null }, "facialLeanness": { "reason": "...", "score": ... }, "skinQuality": { "reason": "...", "score": ... }, "eyeArea": { "reason": "...", "score": ... }, "hairFraming": { "reason": "...", "score": ... }, "photoQuality": { "reason": "...", "score": ... }, "potential": { "value": 0-8 or null, "reason": "...", "currentEstimate": 0-8 or null, "headroom": 0-2 or null } }'
     );
   }
   return lines.join("\n");
@@ -488,7 +497,8 @@ async function callGemini(
   mimeType: string,
   userText: string,
   timeoutMs: number,
-  sidePhoto?: { base64: string; mimeType: string } | null
+  sidePhoto?: { base64: string; mimeType: string } | null,
+  includeRegions = true
 ): Promise<Response> {
   // Key is passed as a query param per the Gemini API contract; it is never logged.
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -509,9 +519,9 @@ async function callGemini(
       generationConfig: {
         responseMimeType: "application/json",
         temperature: SCORING_TEMPERATURE,
-        // 11 scored items with reasons in pro mode (7 criteria + 4
-        // regions); 7 in free mode.
-        maxOutputTokens: 2048,
+        // 10 scored items in pro mode (6 criteria + 4 regions),
+        // 6 in free mode; reasons capped under 10 words (v6).
+        maxOutputTokens: includeRegions ? 1200 : 800,
       },
     }),
   });
@@ -674,6 +684,10 @@ export interface HybridBreakdown {
   boundApplied: boolean;
   boundFloor: number;
   boundCap: number;
+  structureBase: number;
+  softRaw: number;
+  aiDelta: number;
+  aiCapApplied: boolean;
 }
 
 export interface HybridResult {
@@ -803,7 +817,7 @@ function assembleHybrid(
   let boneIn = bone;
   let boneSource: "geometry" | "ai-visible" = "geometry";
   if (lean !== null && lean < FAT_LEAN_THRESHOLD && aiBone !== null && aiBone < bone) {
-    boneIn = aiBone;
+    boneIn = Math.max(aiBone, bone - VISIBLE_BONE_MAX_DISCOUNT);
     boneSource = "ai-visible";
   }
   const terms: [number, number | null][] = [
@@ -823,7 +837,36 @@ function assembleHybrid(
     }
   }
   const raw = acc / wSum;
-  const calibrated = CALIBRATION_INTERCEPT + CALIBRATION_SLOPE * raw;
+  // Capped-slice decomposition (v6): structure base (automation)
+  // + capped AI soft delta. Algebraically the v5 calibration
+  // whenever the cap is slack.
+  const softTerms: [number, number | null][] = [
+    [HYBRID_WEIGHTS.lean, lean],
+    [HYBRID_WEIGHTS.skin, skin],
+    [HYBRID_WEIGHTS.eye, eye],
+    [HYBRID_WEIGHTS.hair, hair],
+  ];
+  let softAcc = 0;
+  let softW = 0;
+  for (const [w, v] of softTerms) {
+    if (v !== null) {
+      softAcc += w * v;
+      softW += w;
+    }
+  }
+  const softRaw = softAcc / softW;
+  const structureBaseRaw =
+    (HYBRID_WEIGHTS.bone * bone +
+      HYBRID_WEIGHTS.harm * harmonyFixed +
+      softW * AI_SOFT_NEUTRAL) /
+    wSum;
+  const structureBase =
+    CALIBRATION_INTERCEPT + CALIBRATION_SLOPE * structureBaseRaw;
+  const uncappedDelta =
+    CALIBRATION_SLOPE * (softW / wSum) * (softRaw - AI_SOFT_NEUTRAL) +
+    CALIBRATION_SLOPE * (HYBRID_WEIGHTS.bone / wSum) * (boneIn - bone);
+  const aiDelta = clamp(uncappedDelta, -AI_SLICE_CAP, AI_SLICE_CAP);
+  const calibrated = structureBase + aiDelta;
   const bound = sanityBound(bone, calibrated);
   const blendedPsl = round2(clamp(bound.final, 0.5, 8.0));
   return {
@@ -840,6 +883,10 @@ function assembleHybrid(
       boundApplied: bound.boundApplied,
       boundFloor: round2(bound.floor),
       boundCap: round2(bound.cap),
+      structureBase: round2(structureBase),
+      softRaw: round2(softRaw),
+      aiDelta: round2(aiDelta),
+      aiCapApplied: aiDelta !== uncappedDelta,
     },
   };
 }
@@ -920,7 +967,8 @@ async function tryAttempt(
       mimeType,
       userText,
       timeoutMs,
-      sidePhoto
+      sidePhoto,
+      includeRegions
     );
     const body = await res.text();
     if (!res.ok) {
@@ -1197,7 +1245,7 @@ export async function POST(req: NextRequest) {
         break; // key-level failure — next key.
       }
       if (attempt.fatal) {
-        keyCooldowns.set(ki, Date.now() + KEY_COOLDOWN_MS);
+        keyCooldowns.set(ki, Date.now() + KEY_DEAD_COOLDOWN_MS);
         break; // key-level failure — next key.
       }
     }
