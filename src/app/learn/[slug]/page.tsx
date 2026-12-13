@@ -29,7 +29,7 @@ export default async function LearnPage({params}:{params:Promise<{slug:string}>}
   <p className="mt-4 leading-relaxed text-muted">{x.faq[1]}</p>
   <aside className="mt-12 rounded-3xl border border-gold/25 bg-ink-2 p-7">
    <h2 className="font-display text-2xl font-semibold">See it on your face</h2>
-   <p className="mt-3 text-sm leading-relaxed text-muted">The MewMax app reads structure and soft tissue together and gives one honest PSL score out of 8, free to see. <Link className="font-bold text-gold" href="/how-the-scan-works">How the scan works</Link>.</p>
+   <p className="mt-3 text-sm leading-relaxed text-muted">The MewMax AI analysis reads your face front and side, bone, harmony, leanness, skin, eyes and hair together, and gives one honest AI PSL score out of 8 with your Potential, free to see. Pro then unlocks your region breakdown, strengths, biggest lever and a daily plan built around your weakest signals, so you know exactly what to do today, when, and why. <Link className="font-bold text-gold" href="/how-the-scan-works">How the scan works</Link> and <Link className="font-bold text-gold" href="/how-the-scan-works#evidence">what the score is built on</Link>.</p>
    <Link href="/#app" className="btn-gold mt-6 inline-block rounded-full px-7 py-3.5 text-sm font-semibold tracking-wide">Get the app</Link>
   </aside>
   <h2 className="font-display mt-12 text-2xl font-semibold">Related</h2>

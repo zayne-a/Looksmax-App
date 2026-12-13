@@ -21,21 +21,21 @@ const archivo = Fraunces({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://looksmax-app-ten.vercel.app"),
-  title: "MewMax — PSL Score out of 8, Measured Not Guessed",
+  title: "MewMax — AI PSL Score out of 8, Looksmax Coach and Protocols",
   description:
-    "MewMax measures structure and soft tissue together for one honest PSL score out of 8, then builds your daily routine. Free overall score in the app.",
+    "Get your AI PSL score out of 8 and Potential from a specialised AI face analysis, front and side. Region breakdown, personalised protocols and an AI looksmax coach that builds your day. Free score in the app.",
   openGraph: {
-    title: "MewMax — PSL Score out of 8, Measured Not Guessed",
+    title: "MewMax — AI PSL Score out of 8, Looksmax Coach and Protocols",
     description:
-      "MewMax measures structure and soft tissue together for one honest PSL score out of 8, then builds your daily routine. Free overall score in the app.",
+      "Get your AI PSL score out of 8 and Potential from a specialised AI face analysis, front and side. Region breakdown, personalised protocols and an AI looksmax coach that builds your day. Free score in the app.",
     siteName: "Mewmax",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "MewMax — PSL Score out of 8, Measured Not Guessed",
+    title: "MewMax — AI PSL Score out of 8, Looksmax Coach and Protocols",
     description:
-      "MewMax measures structure and soft tissue together for one honest PSL score out of 8, then builds your daily routine. Free overall score in the app.",
+      "Get your AI PSL score out of 8 and Potential from a specialised AI face analysis, front and side. Region breakdown, personalised protocols and an AI looksmax coach that builds your day. Free score in the app.",
   },
 };
 
