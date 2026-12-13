@@ -111,7 +111,7 @@ export default async function GuidePage({
           </p>
           <p className="mt-3 text-sm leading-relaxed text-muted">
             Want this applied to your face, your numbers and your week?{" "}
-            <Link href="/quiz" className="font-bold text-gold-soft">
+            <Link href="/#app" className="font-bold text-gold-soft">
               Your personalised plan
             </Link>{" "}
             sequences it for you — and if you&apos;re a subscriber, your

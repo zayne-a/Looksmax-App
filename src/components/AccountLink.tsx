@@ -16,8 +16,8 @@ export default function AccountLink() {
   }
   const tag = profile?.is_admin ? " · Admin" : profile?.is_premium ? " · Pro" : "";
   return (
-    <Link href="/dashboard" className="transition hover:text-bone">
-      Dashboard{tag}
+    <Link href="/portal" className="transition hover:text-bone">
+      Portal{tag}
     </Link>
   );
 }

@@ -90,16 +90,16 @@ export default function GuidesPage() {
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
             <Link
-              href="/quiz"
+              href="/#app"
               className="rounded-full bg-gold px-7 py-3 text-sm font-extrabold text-ink transition hover:brightness-110"
             >
-              Start your free scan
+              Get the app
             </Link>
             <Link
-              href="/why-ascend"
+              href="/learn"
               className="rounded-full border border-white/15 px-7 py-3 text-sm font-bold text-bone transition hover:border-gold/40"
             >
-              Why Mewmax
+              Learn the scale
             </Link>
           </div>
         </Card>

@@ -46,7 +46,7 @@ export default function LoginPage() {
       }
       return;
     }
-    router.push("/dashboard");
+    router.push("/portal");
   };
 
   const onForgot = async () => {

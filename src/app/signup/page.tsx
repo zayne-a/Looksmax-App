@@ -48,7 +48,7 @@ export default function SignupPage() {
     }
     // With email confirmation on, signUp returns no session: verify first.
     if (data.session) {
-      router.push("/dashboard");
+      router.push("/portal");
       return;
     }
     setSentTo(email.trim());

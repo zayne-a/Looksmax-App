@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Archivo, Inter } from "next/font/google";
+import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
 import { AppProvider } from "@/lib/store";
 import SiteChrome from "@/components/SiteChrome";
@@ -12,29 +12,30 @@ const inter = Inter({
   display: "swap",
 });
 
-const archivo = Archivo({
+const archivo = Fraunces({
   subsets: ["latin"],
-  weight: ["600", "700", "800", "900"],
+  weight: ["500", "600", "700"],
   variable: "--font-archivo",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Mewmax — PSL Score & Looksmax",
+  metadataBase: new URL("https://looksmax-app-ten.vercel.app"),
+  title: "MewMax — PSL Score out of 8, Measured Not Guessed",
   description:
-    "Upload a selfie and get deterministic facial measurements plus a week-by-week softmaxxing plan for skin, diet, exercise and style. Free first scan. $1.99/week.",
+    "MewMax measures structure and soft tissue together for one honest PSL score out of 8, then builds your daily routine. Free overall score in the app.",
   openGraph: {
-    title: "Mewmax — PSL Score & Looksmax",
+    title: "MewMax — PSL Score out of 8, Measured Not Guessed",
     description:
-      "Upload a selfie and get deterministic facial measurements plus a week-by-week softmaxxing plan for skin, diet, exercise and style. Free first scan. $1.99/week.",
+      "MewMax measures structure and soft tissue together for one honest PSL score out of 8, then builds your daily routine. Free overall score in the app.",
     siteName: "Mewmax",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Mewmax — PSL Score & Looksmax",
+    title: "MewMax — PSL Score out of 8, Measured Not Guessed",
     description:
-      "Upload a selfie and get deterministic facial measurements plus a week-by-week softmaxxing plan for skin, diet, exercise and style. Free first scan. $1.99/week.",
+      "MewMax measures structure and soft tissue together for one honest PSL score out of 8, then builds your daily routine. Free overall score in the app.",
   },
 };
 

@@ -52,7 +52,7 @@ export default function ResetPasswordPage() {
       setError(err.message);
       return;
     }
-    router.push("/dashboard");
+    router.push("/portal");
   };
 
   return (

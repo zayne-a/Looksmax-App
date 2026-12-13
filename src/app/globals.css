@@ -1,16 +1,16 @@
 @import "tailwindcss";
 
 @theme {
-  /* ---- Ascend palette: near-black ink, champagne gold, warm bone ---- */
-  --color-ink: #0a0a0c;
-  --color-ink-2: #111113;
-  --color-ink-3: #1a1a1e;
-  --color-ink-4: #232329;
-  --color-gold: #e3b94e;
-  --color-gold-soft: #f2d488;
-  --color-gold-deep: #9a7a2e;
-  --color-bone: #f4f1e8;
-  --color-muted: #9b9ba4;
+  /* ---- Ascend palette: near-black ink, mint, warm bone ---- */
+  --color-ink: #16130f;
+  --color-ink-2: #1d1914;
+  --color-ink-3: #262019;
+  --color-ink-4: #322a20;
+  --color-gold: #74b89b;
+  --color-gold-soft: #a8d8c2;
+  --color-gold-deep: #5da88c;
+  --color-bone: #f3ede2;
+  --color-muted: #b3a894;
 
   /* ---- Type pairing: Archivo display + Inter body ---- */
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
@@ -18,8 +18,8 @@
   --font-display: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
 
   /* ---- Signature shadows ---- */
-  --shadow-glow-sm: 0 0 20px -6px rgba(227, 185, 78, 0.45);
-  --shadow-glow: 0 10px 40px -10px rgba(227, 185, 78, 0.5);
+  --shadow-glow-sm: none;
+  --shadow-glow: none;
   --shadow-card: 0 18px 50px -24px rgba(0, 0, 0, 0.8);
 }
 
@@ -38,7 +38,7 @@ body {
 
 ::selection {
   background: var(--color-gold);
-  color: #0a0a0c;
+  color: #16130f;
 }
 
 /* Slim, on-brand scrollbar */
@@ -49,7 +49,7 @@ body {
   background: var(--color-ink);
 }
 ::-webkit-scrollbar-thumb {
-  background: #2c2c33;
+  background: #22302a;
   border-radius: 8px;
   border: 2px solid var(--color-ink);
 }
@@ -59,46 +59,38 @@ body {
 
 /* ---------- Signature utilities ---------- */
 
-/* Champagne-gold gradient text */
+/* Mint gradient text */
 .gold-text {
-  background: linear-gradient(100deg, #f6e0a0 5%, #e3b94e 52%, #c08f34 95%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--color-gold);
 }
 
 /* ---- In-shell theme (Zayne, 2026-10-21) ----
    Inside the native app (Capacitor shell), the accent system flips
-   from the website's champagne gold to the app's mint — the reference
+   from the website's mint to the app's mint — the reference
    app's colour language — so the app does not look like the website.
    SiteChrome adds .in-shell to <body> only when the page runs inside
    the native shell; the marketing website never sees this. Every
-   gold utility (text, borders, glows, gradients) resolves through
+   accent utility (text, borders, glows, gradients) resolves through
    these variables, so the whole experience re-skins at once. */
 body.in-shell {
-  --color-gold: #5eead4;
-  --color-gold-soft: #99f6e4;
-  --color-gold-deep: #14b8a6;
-  --shadow-glow-sm: 0 0 20px -6px rgba(94, 234, 212, 0.45);
-  --shadow-glow: 0 10px 40px -10px rgba(94, 234, 212, 0.5);
+  --color-gold: #74b89b;
+  --color-gold-soft: #a8d8c2;
+  --color-gold-deep: #5da88c;
+  --shadow-glow-sm: none;
+  --shadow-glow: none;
 }
-body.in-shell .gold-text {
-  background: linear-gradient(100deg, #ccfbf1 5%, #5eead4 52%, #14b8a6 95%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+body.in-shell .gold-text { color: var(--color-gold); }
 
-/* Premium card: hairline gold border, top-light gradient, deep shadow */
+/* Premium card: hairline mint border, top-light gradient, deep shadow */
 .card-premium {
-  border: 1px solid rgba(227, 185, 78, 0.14);
+  border: 1px solid rgba(116, 184, 155, 0.14);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0) 42%),
     var(--color-ink-2);
   box-shadow: var(--shadow-card);
 }
 
-/* Card hover lift with gold edge glow */
+/* Card hover lift with mint edge glow */
 .lift {
   transition:
     transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
@@ -107,16 +99,16 @@ body.in-shell .gold-text {
 }
 .lift:hover {
   transform: translateY(-3px);
-  border-color: rgba(227, 185, 78, 0.45);
+  border-color: rgba(116, 184, 155, 0.45);
   box-shadow:
     var(--shadow-card),
-    0 0 28px -8px rgba(227, 185, 78, 0.35);
+    0 0 28px -8px rgba(116, 184, 155, 0.35);
 }
 
-/* Primary CTA: champagne gradient, ink text, gold glow */
+/* Primary CTA: champagne gradient, ink text, mint glow */
 .btn-gold {
-  background: linear-gradient(180deg, #f2d488 0%, #e3b94e 55%, #d1a43e 100%);
-  color: #0a0a0c;
+  background: var(--color-gold);
+  color: #16130f;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.45),
     var(--shadow-glow-sm);
@@ -135,19 +127,19 @@ body.in-shell .gold-text {
   transform: scale(0.97);
 }
 
-/* Ghost CTA: hairline gold border */
+/* Ghost CTA: hairline mint border */
 .btn-ghost {
-  border: 1px solid rgba(227, 185, 78, 0.32);
+  border: 1px solid rgba(116, 184, 155, 0.32);
   color: var(--color-gold-soft);
-  background: rgba(227, 185, 78, 0.04);
+  background: rgba(116, 184, 155, 0.04);
   transition:
     transform 0.15s ease,
     border-color 0.2s ease,
     background 0.2s ease;
 }
 .btn-ghost:hover {
-  border-color: rgba(227, 185, 78, 0.7);
-  background: rgba(227, 185, 78, 0.1);
+  border-color: rgba(116, 184, 155, 0.7);
+  background: rgba(116, 184, 155, 0.1);
 }
 .btn-ghost:active {
   transform: scale(0.97);
@@ -170,8 +162,8 @@ body.in-shell .gold-text {
 }
 .input-premium:focus {
   outline: none;
-  border-color: rgba(227, 185, 78, 0.65);
-  box-shadow: 0 0 0 3px rgba(227, 185, 78, 0.15);
+  border-color: rgba(116, 184, 155, 0.65);
+  box-shadow: 0 0 0 3px rgba(116, 184, 155, 0.15);
 }
 
 /* Range slider */
@@ -194,8 +186,8 @@ input[type="range"].slider-gold::-webkit-slider-thumb {
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  background: radial-gradient(circle at 35% 30%, #f6e0a0, #e3b94e 70%);
-  border: 2px solid #0a0a0c;
+  background: var(--color-gold);
+  border: 2px solid #16130f;
   box-shadow: var(--shadow-glow-sm);
   cursor: pointer;
 }
@@ -203,8 +195,8 @@ input[type="range"].slider-gold::-moz-range-thumb {
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  background: radial-gradient(circle at 35% 30%, #f6e0a0, #e3b94e 70%);
-  border: 2px solid #0a0a0c;
+  background: var(--color-gold);
+  border: 2px solid #16130f;
   box-shadow: var(--shadow-glow-sm);
   cursor: pointer;
 }
@@ -222,7 +214,7 @@ input[type="range"].slider-gold::-moz-range-thumb {
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0.04) 25%,
-    rgba(227, 185, 78, 0.09) 50%,
+    rgba(116, 184, 155, 0.09) 50%,
     rgba(255, 255, 255, 0.04) 75%
   );
   background-size: 800px 100%;
@@ -245,10 +237,10 @@ input[type="range"].slider-gold::-moz-range-thumb {
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
 
-/* Thin gold progress fill (quiz / funnel) */
+/* Thin mint progress fill (quiz / funnel) */
 .quiz-progress {
   transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-  box-shadow: 0 0 12px rgba(227, 185, 78, 0.7);
+  box-shadow: 0 0 12px rgba(116, 184, 155, 0.7);
 }
 
 /* Legacy step-enter animation (kept for non-motion fallbacks) */
