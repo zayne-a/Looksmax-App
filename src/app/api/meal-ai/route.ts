@@ -1,0 +1,707 @@
+// MewMax meal tracker — photo/label/barcode nutrition, web half.
+//
+// Three modes, one rule: AI only IDENTIFIES, nutrients are always
+// computed deterministically (src/lib/meal-foods.ts, the label's own
+// printed numbers, or Open Food Facts). No fake fallback anywhere:
+// unconfigured keys, unreadable labels, unknown barcodes and exhausted
+// quota all fail LOUD with a named error.
+//
+// Keys are DEDICATED: MEAL_GEMINI_API_KEYS / MEAL_GEMINI_API_KEY only.
+// The face-scoring pool (GEMINI_API_KEYS) is never touched here, so a
+// meal-photo spike can never starve scans — and vice versa. Barcode
+// mode uses no AI at all and works even when meal keys are unset.
+//
+// Cost guards: premium/admin only, 6 photo analyses per user per day
+// (persisted best-effort in daily_logs.answers[meal_ai_count_<day>]
+// plus an in-memory counter), and an in-memory per-user photo-hash
+// cache so re-submitting the same photo is free.
+
+import { createHash } from "crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import {
+  MEAL_FOODS,
+  computeMeal,
+  mealAiCountKey,
+  nutrientsForGrams,
+  per100FromServing,
+  roundNutrients,
+  validateMealItems,
+  type Nutrients,
+} from "@/lib/meal-foods";
+
+export const maxDuration = 60;
+
+const MODEL = "gemini-3.6-flash";
+const DAILY_PHOTO_CAP = 6;
+const MAX_PHOTO_CHARS = 4_000_000;
+const ATTEMPT_TIMEOUT_MS = 30_000;
+const MAX_KEYS_PER_REQUEST = 4;
+const KEY_COOLDOWN_MS = 60_000;
+const CACHE_MAX_ENTRIES = 200;
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+function err(error: string, detail: string, status: number): NextResponse {
+  return NextResponse.json({ ok: false, error, detail }, { status });
+}
+
+// ---------- Auth / entitlement (same shape as /api/coach, /api/score-ai) ----------
+
+function serviceClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return null;
+  return createClient(url, serviceKey, { auth: { persistSession: false } });
+}
+
+type Admin = NonNullable<ReturnType<typeof serviceClient>>;
+
+async function entitlementForToken(
+  admin: Admin,
+  tok: string
+): Promise<{ userId: string; is_admin: boolean; is_premium: boolean } | null> {
+  try {
+    const { data: userData } = await admin.auth.getUser(tok);
+    const uid = userData?.user?.id;
+    if (!uid) return null;
+    const { data: profile } = await admin
+      .from("profiles")
+      .select("is_admin, is_premium")
+      .eq("id", uid)
+      .single();
+    if (!profile) return null;
+    return {
+      userId: uid,
+      is_admin: Boolean(profile.is_admin),
+      is_premium: Boolean(profile.is_premium),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Dedicated meal keys (NEVER the face pool) ----------
+
+function getMealApiKeys(): string[] {
+  const pool = (process.env.MEAL_GEMINI_API_KEYS ?? "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter((k) => k.length > 0);
+  if (pool.length > 0) return pool;
+  const single = process.env.MEAL_GEMINI_API_KEY?.trim();
+  return single ? [single] : [];
+}
+
+const keyCooldowns = new Map<number, number>();
+let keyCursor = 0;
+
+function orderedKeyIndexes(count: number): number[] {
+  const now = Date.now();
+  const start = keyCursor % count;
+  keyCursor += 1;
+  const rotated = Array.from({ length: count }, (_, i) => (start + i) % count);
+  const available = rotated.filter((i) => (keyCooldowns.get(i) ?? 0) <= now);
+  return (available.length > 0 ? available : rotated).slice(
+    0,
+    MAX_KEYS_PER_REQUEST
+  );
+}
+
+// ---------- Daily photo cap + photo cache (in-memory layer) ----------
+
+/** `${userId}:${day}` → analyses reserved this process lifetime. */
+const memoryCounts = new Map<string, number>();
+
+interface CacheEntry {
+  at: number;
+  payload: Record<string, unknown>;
+}
+/** sha256(userId + mode + photo) → successful response payload. */
+const photoCache = new Map<string, CacheEntry>();
+
+function cacheGet(hash: string): Record<string, unknown> | null {
+  const hit = photoCache.get(hash);
+  if (!hit) return null;
+  if (Date.now() - hit.at > CACHE_TTL_MS) {
+    photoCache.delete(hash);
+    return null;
+  }
+  return hit.payload;
+}
+
+function cacheSet(hash: string, payload: Record<string, unknown>): void {
+  if (photoCache.size >= CACHE_MAX_ENTRIES) {
+    // Evict oldest-inserted entries until there is room.
+    for (const key of photoCache.keys()) {
+      photoCache.delete(key);
+      if (photoCache.size < CACHE_MAX_ENTRIES) break;
+    }
+  }
+  photoCache.set(hash, { at: Date.now(), payload });
+}
+
+/**
+ * Reserve one photo analysis against today's cap. The persisted count
+ * lives in daily_logs.answers[meal_ai_count_<day>] as a string (answers
+ * is Record<string,string> client-side); the effective count is the
+ * max of persisted and in-memory, so a warm instance never undercounts
+ * and a cold one still sees yesterday's writes. Persistence is
+ * best-effort: a failed write never blocks the analysis, the
+ * in-memory counter still caps this instance. Returns the new count,
+ * or null when the cap is already reached.
+ */
+async function reservePhotoSlot(
+  admin: Admin,
+  userId: string,
+  day: string
+): Promise<number | null> {
+  const memKey = `${userId}:${day}`;
+  const countKey = mealAiCountKey(day);
+  let persisted = 0;
+  let existing: Record<string, unknown> | null = null;
+  try {
+    const { data } = await admin
+      .from("daily_logs")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("day", day)
+      .maybeSingle();
+    existing = (data as Record<string, unknown> | null) ?? null;
+    const answers = (existing?.answers ?? {}) as Record<string, unknown>;
+    const raw = answers[countKey];
+    const n = typeof raw === "string" ? parseInt(raw, 10) : Number(raw);
+    if (Number.isFinite(n) && n > 0) persisted = Math.floor(n);
+  } catch {
+    // Read failure: fall back to the in-memory count alone.
+  }
+  const current = Math.max(persisted, memoryCounts.get(memKey) ?? 0);
+  if (current >= DAILY_PHOTO_CAP) return null;
+  const next = current + 1;
+  memoryCounts.set(memKey, next);
+  // Persist best-effort, preserving every other field on the row.
+  try {
+    const answers = {
+      ...((existing?.answers as Record<string, unknown> | undefined) ?? {}),
+      [countKey]: String(next),
+    };
+    await admin.from("daily_logs").upsert(
+      {
+        user_id: userId,
+        day,
+        answers,
+        habits: existing?.habits ?? {},
+        water_ml: existing?.water_ml ?? 0,
+        calories: existing?.calories ?? null,
+        weight_kg: existing?.weight_kg ?? null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,day" }
+    );
+  } catch {
+    // Best effort only — see docstring.
+  }
+  return next;
+}
+
+// ---------- Gemini call (flash, temperature 0, JSON out) ----------
+
+interface GeminiResult {
+  ok: boolean;
+  text: string;
+  error: string;
+}
+
+async function callGeminiJson(
+  keys: string[],
+  system: string,
+  userText: string,
+  photoBase64: string,
+  mimeType: string
+): Promise<GeminiResult> {
+  let lastError = "no attempt made";
+  for (const ki of orderedKeyIndexes(keys.length)) {
+    try {
+      // Key as query param per the Gemini API contract; never logged.
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(keys[ki])}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { inlineData: { mimeType, data: photoBase64 } },
+                { text: userText },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0,
+            maxOutputTokens: 1500,
+          },
+        }),
+      });
+      const bodyText = await res.text().catch(() => "");
+      if (!res.ok) {
+        lastError = `${MODEL} returned HTTP ${res.status}`;
+        // Quota / permission failures are key-level: cool the key down
+        // and try the next dedicated key.
+        if (res.status === 429 || res.status === 403) {
+          keyCooldowns.set(ki, Date.now() + KEY_COOLDOWN_MS);
+          continue;
+        }
+        if (res.status === 503) continue; // model capacity — next key may land
+        return { ok: false, text: "", error: lastError };
+      }
+      const data = JSON.parse(bodyText) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+      };
+      const text = (data.candidates?.[0]?.content?.parts ?? [])
+        .map((p) => p.text ?? "")
+        .join("");
+      if (!text.trim()) {
+        lastError = `${MODEL} returned an empty reply`;
+        continue;
+      }
+      return { ok: true, text, error: "" };
+    } catch (e) {
+      lastError =
+        e instanceof Error && e.name === "TimeoutError"
+          ? `${MODEL} timed out`
+          : e instanceof Error
+            ? e.message
+            : String(e);
+      keyCooldowns.set(ki, Date.now() + KEY_COOLDOWN_MS);
+    }
+  }
+  return { ok: false, text: "", error: lastError };
+}
+
+function parseJsonReply(text: string): Record<string, unknown> | null {
+  const t = text.trim();
+  const fenced = t.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
+  try {
+    const parsed = JSON.parse(fenced?.[1] ?? t) as unknown;
+    return typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Meal mode ----------
+
+const FOOD_LIST = MEAL_FOODS.map((f) => `${f.key} (${f.name})`).join(", ");
+
+const MEAL_SYSTEM = `You identify food in a meal photo for a nutrition tracker. You NEVER estimate calories or nutrients — a deterministic database does that from your identification and gram estimates.
+
+Rules:
+- Identify each distinct food ONLY as a foodKey from this exact list: ${FOOD_LIST}
+- If a visible food has no exact key, use the closest generic key and say so in notes. Never invent a key.
+- For each item give gramsLow, gramsEstimate, gramsHigh: your honest portion range for what is on the plate, edible portion only. The range must be wide enough to cover your real uncertainty (photo portion estimates are rough) — a too-narrow range is a wrong answer.
+- confidence is 0..1 for the identification itself.
+- hiddenIngredients: things likely present but not clearly visible (cooking oil, butter, sauce, sugar in a drink). List them; do not add them as separate items unless clearly a major component.
+- If the photo shows no food, return isFood false and an empty items array.
+- uncertainty: one short sentence on what most limits accuracy here (hidden oil, portion depth, mixed dish...).
+
+Return exactly: { "isFood": true|false, "items": [{ "foodKey": "...", "gramsLow": n, "gramsEstimate": n, "gramsHigh": n, "confidence": 0..1, "notes": "...", "hiddenIngredients": ["..."] }], "uncertainty": "..." }`;
+
+// ---------- Label mode ----------
+
+const LABEL_SYSTEM = `You read a nutrition label photo (OCR) for a nutrition tracker. Transcribe ONLY numbers actually printed on the label — never estimate, never fill a gap from memory. A field you cannot read is null.
+
+Rules:
+- productName: as printed, or null.
+- servingGrams: the printed serving size in grams (convert ml to grams 1:1 for drinks), or null.
+- per100 and perServing: each { "kcal": n|null, "proteinG": n|null, "carbsG": n|null, "fatG": n|null, "sodiumMg": n|null } transcribed from the matching printed column, or null if that column is not printed.
+- Energy printed in kJ only: convert kcal = kJ / 4.184.
+- Salt printed instead of sodium: sodiumMg = salt grams x 400 (sodium = salt / 2.5). If sodium is printed directly, use it as printed (convert g to mg).
+- confidence is 0..1 for how legible the label was overall.
+- If the photo is not a nutrition label, or nothing is legible, return readable false and nulls.
+
+Return exactly: { "readable": true|false, "productName": "..."|null, "servingGrams": n|null, "per100": {...}|null, "perServing": {...}|null, "confidence": 0..1, "notes": "..." }`;
+
+/** Validate one transcribed nutrient block; nulls stay null (unknown
+ *  is never silently turned into zero). Out-of-range values null out. */
+function validateNutrientBlock(
+  raw: unknown,
+  per: "100g" | "serving"
+): Partial<Record<keyof Nutrients, number | null>> | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const o = raw as Record<string, unknown>;
+  const max = per === "100g" ? { kcal: 950, macro: 100 } : { kcal: 3000, macro: 400 };
+  const pick = (v: unknown, hi: number): number | null =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= hi
+      ? Math.round(v * 10) / 10
+      : null;
+  const block = {
+    kcal: pick(o.kcal, max.kcal),
+    proteinG: pick(o.proteinG, max.macro),
+    carbsG: pick(o.carbsG, max.macro),
+    fatG: pick(o.fatG, max.macro),
+    sodiumMg: pick(o.sodiumMg, 40000),
+  };
+  return Object.values(block).some((v) => v !== null) ? block : null;
+}
+
+function isComplete(
+  b: Partial<Record<keyof Nutrients, number | null>> | null
+): b is Nutrients {
+  return (
+    b !== null &&
+    b.kcal != null &&
+    b.proteinG != null &&
+    b.carbsG != null &&
+    b.fatG != null &&
+    b.sodiumMg != null
+  );
+}
+
+// ---------- Barcode mode (Open Food Facts, no AI, no quota) ----------
+
+/** GTIN check digit (EAN-8/UPC-12/EAN-13/GTIN-14 share the algorithm). */
+function validBarcode(code: string): boolean {
+  if (!/^\d+$/.test(code) || ![8, 12, 13, 14].includes(code.length)) {
+    return false;
+  }
+  const digits = code.split("").map(Number);
+  const check = digits.pop() as number;
+  let sum = 0;
+  digits.reverse().forEach((d, i) => {
+    sum += d * (i % 2 === 0 ? 3 : 1);
+  });
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+async function barcodeLookup(code: string): Promise<NextResponse> {
+  const fields =
+    "product_name,brands,serving_quantity,nutriments,nutrition_data_per";
+  const url = `https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${fields}`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: {
+        // Open Food Facts asks API users to identify themselves.
+        "User-Agent": "MewMaxMealTracker/1.0 (meal tracker; contact via app)",
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    return err(
+      "barcode_lookup_failed",
+      "Open Food Facts did not respond — try again, or photograph the label instead.",
+      502
+    );
+  }
+  if (res.status === 404) {
+    return err(
+      "barcode_not_found",
+      "That barcode is not in Open Food Facts — photograph the nutrition label instead.",
+      404
+    );
+  }
+  if (!res.ok) {
+    return err(
+      "barcode_lookup_failed",
+      `Open Food Facts returned HTTP ${res.status} — try again, or photograph the label instead.`,
+      502
+    );
+  }
+  const data = (await res.json().catch(() => null)) as {
+    status?: number;
+    product?: {
+      product_name?: string;
+      brands?: string;
+      serving_quantity?: number | string;
+      nutriments?: Record<string, unknown>;
+    };
+  } | null;
+  const product = data?.product;
+  if (!data || data.status !== 1 || !product) {
+    return err(
+      "barcode_not_found",
+      "That barcode is not in Open Food Facts — photograph the nutrition label instead.",
+      404
+    );
+  }
+  const n = product.nutriments ?? {};
+  const num = (v: unknown): number | null => {
+    const x = typeof v === "string" ? parseFloat(v) : v;
+    return typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : null;
+  };
+  const kcal100 =
+    num(n["energy-kcal_100g"]) ??
+    (num(n["energy_100g"]) !== null
+      ? (num(n["energy_100g"]) as number) / 4.184
+      : null);
+  const sodium100g = num(n["sodium_100g"]); // grams in OFF
+  const salt100g = num(n["salt_100g"]);
+  const per100: Partial<Record<keyof Nutrients, number | null>> = {
+    kcal: kcal100 === null ? null : Math.round(kcal100),
+    proteinG: num(n["proteins_100g"]),
+    carbsG: num(n["carbohydrates_100g"]),
+    fatG: num(n["fat_100g"]),
+    sodiumMg:
+      sodium100g !== null
+        ? Math.round(sodium100g * 1000)
+        : salt100g !== null
+          ? Math.round(salt100g * 400)
+          : null,
+  };
+  const present = Object.entries(per100).filter(([, v]) => v !== null);
+  if (present.length === 0) {
+    return err(
+      "barcode_no_nutrition",
+      "That product is in Open Food Facts but has no nutrition data — photograph the label instead.",
+      422
+    );
+  }
+  const servingG = num(product.serving_quantity);
+  const perServing =
+    servingG !== null && servingG > 0 && isComplete(per100)
+      ? nutrientsForGrams(per100, servingG)
+      : null;
+  return NextResponse.json({
+    ok: true,
+    mode: "barcode",
+    source: "open_food_facts",
+    barcode: code,
+    productName: product.product_name?.trim() || null,
+    brand: product.brands?.trim() || null,
+    servingGrams: servingG,
+    per100,
+    perServing,
+    missing: Object.entries(per100)
+      .filter(([, v]) => v === null)
+      .map(([k]) => k),
+  });
+}
+
+// ---------- Request handling ----------
+
+function validDay(day: unknown): string | null {
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const d = new Date(`${day}T12:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== day) {
+    return null;
+  }
+  // The cap is keyed by the claimed day, so the day must be near today
+  // (client timezone vs UTC) — otherwise varying the day dodges the cap.
+  const diffDays = Math.abs(Date.now() - d.getTime()) / 86_400_000;
+  return diffDays <= 2 ? day : null;
+}
+
+export async function POST(req: NextRequest): Promise<NextResponse> {
+  const admin = serviceClient();
+  if (!admin) {
+    return err("meal_ai_not_configured", "Meal tracking is not configured yet.", 503);
+  }
+  const authHeader = req.headers.get("authorization") ?? "";
+  const tok = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!tok) return err("unauthorized", "Sign in required.", 401);
+  const ent = await entitlementForToken(admin, tok);
+  if (!ent) return err("unauthorized", "Sign in required.", 401);
+  if (!ent.is_premium && !ent.is_admin) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "pro_only",
+        detail: "Meal tracking is part of Mewmax Pro.",
+      },
+      { status: 403 }
+    );
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return err("bad_request", "Body is not JSON.", 400);
+  }
+
+  // Barcode: explicit mode, or a barcode value alongside meal/label.
+  const barcodeRaw =
+    typeof body.barcode === "string" ? body.barcode.replace(/[\s-]/g, "") : "";
+  if (body.mode === "barcode" || barcodeRaw.length > 0) {
+    if (!validBarcode(barcodeRaw)) {
+      return err(
+        "bad_barcode",
+        "Barcode must be 8, 12, 13 or 14 digits with a valid check digit.",
+        400
+      );
+    }
+    return barcodeLookup(barcodeRaw);
+  }
+
+  const mode = body.mode;
+  if (mode !== "meal" && mode !== "label") {
+    return err("bad_request", "mode must be 'meal', 'label' or 'barcode'.", 400);
+  }
+  const day = validDay(body.day);
+  if (!day) {
+    return err("bad_request", "day must be today's date as YYYY-MM-DD.", 400);
+  }
+  const photoBase64 = typeof body.photoBase64 === "string" ? body.photoBase64 : "";
+  if (!photoBase64 || !/^[A-Za-z0-9+/=]+$/.test(photoBase64)) {
+    return err("bad_request", "photoBase64 (base64 image) is required.", 400);
+  }
+  if (photoBase64.length > MAX_PHOTO_CHARS) {
+    return err("bad_request", "Photo too large.", 400);
+  }
+  const mimeType =
+    typeof body.mimeType === "string" && MIME_TYPES.includes(body.mimeType)
+      ? body.mimeType
+      : null;
+  if (!mimeType) {
+    return err("bad_request", "mimeType must be image/jpeg, image/png or image/webp.", 400);
+  }
+
+  const keys = getMealApiKeys();
+  if (keys.length === 0) {
+    return err(
+      "meal_ai_not_configured",
+      "Meal AI is not configured yet (dedicated meal keys unset). Barcode lookup still works.",
+      503
+    );
+  }
+
+  // Identical photo from the same user: serve the cached result free —
+  // no cap slot, no AI quota.
+  const hash = createHash("sha256")
+    .update(`${ent.userId}:${mode}:`)
+    .update(photoBase64)
+    .digest("hex");
+  const cached = cacheGet(hash);
+  if (cached) {
+    return NextResponse.json({ ...cached, day, cached: true });
+  }
+
+  const photoCount = await reservePhotoSlot(admin, ent.userId, day);
+  if (photoCount === null) {
+    return err(
+      "meal_daily_cap",
+      `You've used today's ${DAILY_PHOTO_CAP} meal photo analyses — it resets tomorrow. Barcode lookup still works.`,
+      429
+    );
+  }
+
+  const result = await callGeminiJson(
+    keys,
+    mode === "meal" ? MEAL_SYSTEM : LABEL_SYSTEM,
+    mode === "meal"
+      ? "Identify the food in this meal photo and estimate portions."
+      : "Transcribe the nutrition label in this photo.",
+    photoBase64,
+    mimeType
+  );
+  if (!result.ok) {
+    return err(
+      "meal_ai_unavailable",
+      `Meal AI could not analyse the photo (${result.error}). Try again in a minute.`,
+      503
+    );
+  }
+  const parsed = parseJsonReply(result.text);
+  if (!parsed) {
+    return err(
+      "meal_ai_unavailable",
+      "Meal AI returned an unreadable reply. Try again.",
+      503
+    );
+  }
+
+  if (mode === "meal") {
+    const { items, dropped } = validateMealItems(parsed.items);
+    if (parsed.isFood === false || items.length === 0) {
+      return err(
+        "meal_unrecognized",
+        "No recognisable food in that photo — try a clearer shot of the plate.",
+        422
+      );
+    }
+    const meal = computeMeal(items);
+    const payload: Record<string, unknown> = {
+      ok: true,
+      mode,
+      day,
+      model: MODEL,
+      items: meal.items,
+      totals: meal.totals,
+      uncertainty:
+        typeof parsed.uncertainty === "string"
+          ? parsed.uncertainty.slice(0, 300)
+          : "",
+      droppedItems: dropped,
+      photoCountToday: photoCount,
+      dailyPhotoCap: DAILY_PHOTO_CAP,
+      cached: false,
+    };
+    cacheSet(hash, payload);
+    return NextResponse.json(payload);
+  }
+
+  // Label mode.
+  const servingRaw = parsed.servingGrams;
+  const servingGrams =
+    typeof servingRaw === "number" &&
+    Number.isFinite(servingRaw) &&
+    servingRaw > 0 &&
+    servingRaw <= 2000
+      ? Math.round(servingRaw * 10) / 10
+      : null;
+  let per100 = validateNutrientBlock(parsed.per100, "100g");
+  let perServing = validateNutrientBlock(parsed.perServing, "serving");
+  // Derive the missing side deterministically when the printed side is
+  // complete and the serving size is known — arithmetic, not AI.
+  if (!per100 && isComplete(perServing) && servingGrams) {
+    per100 = per100FromServing(perServing, servingGrams);
+  }
+  if (!perServing && isComplete(per100) && servingGrams) {
+    perServing = nutrientsForGrams(per100, servingGrams);
+  }
+  if (parsed.readable === false || (!per100 && !perServing)) {
+    return err(
+      "label_unreadable",
+      "That label could not be read — try a sharper, straight-on photo of the nutrition table.",
+      422
+    );
+  }
+  const confRaw = parsed.confidence;
+  const payload: Record<string, unknown> = {
+    ok: true,
+    mode,
+    day,
+    model: MODEL,
+    productName:
+      typeof parsed.productName === "string"
+        ? parsed.productName.slice(0, 120)
+        : null,
+    servingGrams,
+    per100: per100 && isComplete(per100) ? roundNutrients(per100) : per100,
+    perServing:
+      perServing && isComplete(perServing)
+        ? roundNutrients(perServing)
+        : perServing,
+    confidence:
+      typeof confRaw === "number" && Number.isFinite(confRaw)
+        ? Math.min(1, Math.max(0, Math.round(confRaw * 100) / 100))
+        : 0,
+    notes: typeof parsed.notes === "string" ? parsed.notes.slice(0, 300) : "",
+    photoCountToday: photoCount,
+    dailyPhotoCap: DAILY_PHOTO_CAP,
+    cached: false,
+  };
+  cacheSet(hash, payload);
+  return NextResponse.json(payload);
+}
+
+export async function GET(): Promise<NextResponse> {
+  return err("method_not_allowed", "POST only.", 405);
+}
