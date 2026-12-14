@@ -6,10 +6,10 @@
 // unconfigured keys, unreadable labels, unknown barcodes and exhausted
 // quota all fail LOUD with a named error.
 //
-// Keys are DEDICATED: MEAL_GEMINI_API_KEYS / MEAL_GEMINI_API_KEY only.
-// The face-scoring pool (GEMINI_API_KEYS) is never touched here, so a
-// meal-photo spike can never starve scans — and vice versa. Barcode
-// mode uses no AI at all and works even when meal keys are unset.
+// Dedicated MEAL_GEMINI_API_KEYS / MEAL_GEMINI_API_KEY take priority.
+// Until they are set, exactly one existing main-pool key (the last
+// deduped key, deterministically) is borrowed, so meal traffic can
+// affect at most one face-scan project. Barcode mode uses no AI.
 //
 // Cost guards: premium/admin only, 6 photo analyses per user per day
 // (persisted best-effort in daily_logs.answers[meal_ai_count_<day>]
@@ -29,19 +29,26 @@ import {
   validateMealItems,
   type Nutrients,
 } from "@/lib/meal-foods";
-import { hedgedAttempts, parseKeyPool } from "@/lib/gemini-hedge";
+import { hedgedAttempts } from "@/lib/gemini-hedge";
+import {
+  MEAL_FALLBACK_MODEL,
+  MEAL_LEAD_MODEL,
+  selectMealKeys,
+  type MealKeySelection,
+} from "@/lib/meal-ai-config";
 
 export const maxDuration = 60;
 
-const MODEL = "gemini-3.6-flash";
 const DAILY_PHOTO_CAP = 6;
 const MAX_PHOTO_CHARS = 4_000_000;
 const ATTEMPT_TIMEOUT_MS = 30_000;
 const MAX_KEYS_PER_REQUEST = 4;
 const KEY_COOLDOWN_MS = 60_000;
 const KEY_DEAD_COOLDOWN_MS = 10 * 60_000;
-// NativeMode speed method: next healthy dedicated key joins after
-// 4s; first quality-gated Flash reply wins and aborts losers.
+// NativeMode speed method: with dedicated keys, the next healthy key
+// joins after 4s; first quality-gated reply wins and aborts losers.
+// With the borrowed single key there is no hedge: smartest model
+// first, older Flash only if that attempt fails.
 const HEDGE_STAGGER_MS = 4_000;
 const OVERALL_DEADLINE_MS = 45_000;
 const CACHE_MAX_ENTRIES = 200;
@@ -87,28 +94,39 @@ async function entitlementForToken(
   }
 }
 
-// ---------- Dedicated meal keys (NEVER the face pool) ----------
+// ---------- Meal keys: dedicated first, else one borrowed key ----------
 
-function getMealApiKeys(): string[] {
-  return parseKeyPool(
-    process.env.MEAL_GEMINI_API_KEYS,
-    process.env.MEAL_GEMINI_API_KEY
-  );
+function getMealKeySelection(): MealKeySelection {
+  return selectMealKeys(process.env);
 }
 
-const keyCooldowns = new Map<number, number>();
+/** Cooldowns are per source + key index + model: a 3.8 quota wall
+ *  must not block the 3.6 fallback bucket on the same project. */
+const keyCooldowns = new Map<string, number>();
 let keyCursor = 0;
 
-function orderedKeyIndexes(count: number): number[] {
+function cooldownId(selection: MealKeySelection, index: number, model: string) {
+  return `${selection.source}:${index}:${model}`;
+}
+
+function orderedKeyIndexes(
+  selection: MealKeySelection,
+  model: string
+): number[] {
   const now = Date.now();
+  const count = selection.keys.length;
+  if (count === 0) return [];
+  if (selection.source === "shared-one") {
+    return (keyCooldowns.get(cooldownId(selection, 0, model)) ?? 0) <= now
+      ? [0]
+      : [];
+  }
   const start = keyCursor % count;
   keyCursor += 1;
   const rotated = Array.from({ length: count }, (_, i) => (start + i) % count);
-  const available = rotated.filter((i) => (keyCooldowns.get(i) ?? 0) <= now);
-  return (available.length > 0 ? available : rotated).slice(
-    0,
-    MAX_KEYS_PER_REQUEST
-  );
+  return rotated
+    .filter((i) => (keyCooldowns.get(cooldownId(selection, i, model)) ?? 0) <= now)
+    .slice(0, MAX_KEYS_PER_REQUEST);
 }
 
 // ---------- Daily photo cap + photo cache (in-memory layer) ----------
@@ -259,10 +277,11 @@ interface GeminiResult {
   ok: boolean;
   parsed: Record<string, unknown> | null;
   error: string;
+  model: string;
 }
 
 async function callGeminiJson(
-  keys: string[],
+  selection: MealKeySelection,
   system: string,
   userText: string,
   photoBase64: string,
@@ -270,122 +289,162 @@ async function callGeminiJson(
   validate: (parsed: Record<string, unknown>) => boolean
 ): Promise<GeminiResult> {
   const deadline = Date.now() + OVERALL_DEADLINE_MS;
-  const race = await hedgedAttempts(
-    orderedKeyIndexes(keys.length).map((ki) => ({
-      keyIndex: ki,
-      model: MODEL,
-      run: async (signal: AbortSignal) => {
-        try {
-          const remaining = deadline - Date.now();
-          if (remaining < 1_000) {
-            return {
-              ok: false as const,
-              timedOut: true,
-              error: `${MODEL} deadline reached`,
-            };
-          }
-          // Key as query param per the Gemini API contract; never logged.
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(keys[ki])}`;
-          const res = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: AbortSignal.any([
-              signal,
-              AbortSignal.timeout(Math.min(ATTEMPT_TIMEOUT_MS, remaining)),
-            ]),
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: system }] },
-              contents: [
-                {
-                  role: "user",
-                  parts: [
-                    { inlineData: { mimeType, data: photoBase64 } },
-                    { text: userText },
-                  ],
-                },
-              ],
-              generationConfig: {
-                responseMimeType: "application/json",
-                temperature: 0,
-                maxOutputTokens: 1500,
-                // NativeMode diagnosis: default thinking is the hang.
-                // Meal identification/OCR keeps Flash, with minimal
-                // thinking and a semantic quality gate below.
-                thinkingConfig: { thinkingLevel: "minimal" },
-              },
-            }),
-          });
-          const bodyText = await res.text().catch(() => "");
-          if (!res.ok) {
-            return {
-              ok: false as const,
-              quota: res.status === 429,
-              fatal: res.status === 403,
-              capacity: res.status === 503,
-              error: `${MODEL} returned HTTP ${res.status}`,
-            };
-          }
-          let data: {
-            candidates?: { content?: { parts?: { text?: string }[] } }[];
-          };
+  const raceModel = async (model: string) =>
+    hedgedAttempts(
+      orderedKeyIndexes(selection, model).map((ki) => ({
+        keyIndex: ki,
+        model,
+        run: async (signal: AbortSignal) => {
           try {
-            data = JSON.parse(bodyText) as typeof data;
-          } catch {
+            const remaining = deadline - Date.now();
+            if (remaining < 1_000) {
+              return {
+                ok: false as const,
+                timedOut: true,
+                error: `${model} deadline reached`,
+              };
+            }
+            // Key as query param per the Gemini API contract; never logged.
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(selection.keys[ki])}`;
+            const res = await fetch(url, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: AbortSignal.any([
+                signal,
+                AbortSignal.timeout(Math.min(ATTEMPT_TIMEOUT_MS, remaining)),
+              ]),
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: system }] },
+                contents: [
+                  {
+                    role: "user",
+                    parts: [
+                      { inlineData: { mimeType, data: photoBase64 } },
+                      { text: userText },
+                    ],
+                  },
+                ],
+                generationConfig: {
+                  responseMimeType: "application/json",
+                  temperature: 0,
+                  maxOutputTokens: 1500,
+                  // NativeMode diagnosis: default thinking is the hang.
+                  // Meal identification/OCR keeps Flash, with minimal
+                  // thinking and a semantic quality gate below.
+                  thinkingConfig: { thinkingLevel: "minimal" },
+                },
+              }),
+            });
+            const bodyText = await res.text().catch(() => "");
+            if (!res.ok) {
+              return {
+                ok: false as const,
+                quota: res.status === 429,
+                fatal: res.status === 403,
+                capacity: res.status === 503,
+                error: `${model} returned HTTP ${res.status}`,
+              };
+            }
+            let data: {
+              candidates?: { content?: { parts?: { text?: string }[] } }[];
+            };
+            try {
+              data = JSON.parse(bodyText) as typeof data;
+            } catch {
+              return {
+                ok: false as const,
+                error: `${model} returned bad JSON`,
+              };
+            }
+            const text = (data.candidates?.[0]?.content?.parts ?? [])
+              .map((part) => part.text ?? "")
+              .join("");
+            const parsed = text.trim() ? parseJsonReply(text) : null;
+            if (!parsed || !validate(parsed)) {
+              return {
+                ok: false as const,
+                error: `${model} returned an incomplete reply`,
+              };
+            }
+            return { ok: true as const, value: parsed };
+          } catch (e) {
+            if (signal.aborted) {
+              return { ok: false as const, error: "aborted" };
+            }
+            const timedOut = e instanceof Error && e.name === "TimeoutError";
             return {
               ok: false as const,
-              error: `${MODEL} returned bad JSON`,
+              timedOut,
+              error: timedOut
+                ? `${model} timed out`
+                : e instanceof Error
+                  ? e.message
+                  : String(e),
             };
           }
-          const text = (data.candidates?.[0]?.content?.parts ?? [])
-            .map((part) => part.text ?? "")
-            .join("");
-          const parsed = text.trim() ? parseJsonReply(text) : null;
-          if (!parsed || !validate(parsed)) {
-            return {
-              ok: false as const,
-              error: `${MODEL} returned an incomplete reply`,
-            };
+        },
+      })),
+      {
+        staggerMs: HEDGE_STAGGER_MS,
+        deadline,
+        onFailure: (attempt, failure) => {
+          if (failure.quota || failure.timedOut) {
+            keyCooldowns.set(
+              cooldownId(selection, attempt.keyIndex, model),
+              Date.now() + KEY_COOLDOWN_MS
+            );
+          } else if (failure.fatal) {
+            // A dead key is dead for both models.
+            for (const m of [MEAL_LEAD_MODEL, MEAL_FALLBACK_MODEL]) {
+              keyCooldowns.set(
+                cooldownId(selection, attempt.keyIndex, m),
+                Date.now() + KEY_DEAD_COOLDOWN_MS
+              );
+            }
           }
-          return { ok: true as const, value: parsed };
-        } catch (e) {
-          if (signal.aborted) {
-            return { ok: false as const, error: "aborted" };
-          }
-          const timedOut = e instanceof Error && e.name === "TimeoutError";
-          return {
-            ok: false as const,
-            timedOut,
-            error: timedOut
-              ? `${MODEL} timed out`
-              : e instanceof Error
-                ? e.message
-                : String(e),
-          };
-        }
-      },
-    })),
-    {
-      staggerMs: HEDGE_STAGGER_MS,
-      deadline,
-      onFailure: (attempt, failure) => {
-        if (failure.quota || failure.timedOut) {
-          keyCooldowns.set(attempt.keyIndex, Date.now() + KEY_COOLDOWN_MS);
-        } else if (failure.fatal) {
-          keyCooldowns.set(
-            attempt.keyIndex,
-            Date.now() + KEY_DEAD_COOLDOWN_MS
-          );
-        }
-      },
+        },
+      }
+    );
+
+  const lead = await raceModel(MEAL_LEAD_MODEL);
+  if (lead.winner) {
+    return {
+      ok: true,
+      parsed: lead.winner.value,
+      error: "",
+      model: MEAL_LEAD_MODEL,
+    };
+  }
+  // Fallback only after the smartest model has actually failed (or is
+  // in quota cooldown) — never hedged in parallel, so a normal meal
+  // burns exactly one attempt on the borrowed key.
+  if (Date.now() < deadline - 1_000) {
+    const fallback = await raceModel(MEAL_FALLBACK_MODEL);
+    if (fallback.winner) {
+      return {
+        ok: true,
+        parsed: fallback.winner.value,
+        error: "",
+        model: MEAL_FALLBACK_MODEL,
+      };
     }
-  );
-  if (race.winner) {
-    return { ok: true, parsed: race.winner.value, error: "" };
+    const fallbackError = fallback.failures.at(-1)?.failure.error;
+    if (fallbackError) {
+      return {
+        ok: false,
+        parsed: null,
+        error: fallbackError,
+        model: MEAL_FALLBACK_MODEL,
+      };
+    }
   }
   return {
     ok: false,
     parsed: null,
-    error: race.failures.at(-1)?.failure.error ?? "no attempt made",
+    error:
+      lead.failures.at(-1)?.failure.error ??
+      `${MEAL_LEAD_MODEL} is cooling down after a quota failure`,
+    model: MEAL_LEAD_MODEL,
   };
 }
 
@@ -681,11 +740,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return err("bad_request", "mimeType must be image/jpeg, image/png or image/webp.", 400);
   }
 
-  const keys = getMealApiKeys();
-  if (keys.length === 0) {
+  const keySelection = getMealKeySelection();
+  if (keySelection.keys.length === 0) {
     return err(
       "meal_ai_not_configured",
-      "Meal AI is not configured yet (dedicated meal keys unset). Barcode lookup still works.",
+      "Meal AI is not configured yet (no meal or main Gemini keys). Barcode lookup still works.",
       503
     );
   }
@@ -719,7 +778,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   const result = await callGeminiJson(
-    keys,
+    keySelection,
     mode === "meal" ? MEAL_SYSTEM : LABEL_SYSTEM,
     mode === "meal"
       ? "Identify the food in this meal photo and estimate portions."
@@ -777,7 +836,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       ok: true,
       mode,
       day,
-      model: MODEL,
+      model: result.model,
       items: meal.items,
       totals: meal.totals,
       uncertainty:
@@ -824,7 +883,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     ok: true,
     mode,
     day,
-    model: MODEL,
+    model: result.model,
     productName:
       typeof parsed.productName === "string"
         ? parsed.productName.slice(0, 120)
