@@ -81,6 +81,11 @@ import {
   retrieveCoachMethods,
 } from "@/lib/coach-methods";
 import { getRelevantKbExcerpts } from "@/lib/kb";
+import {
+  formatMealSummary,
+  parseMealSummary,
+  type MealDaySummary,
+} from "@/lib/meal-foods";
 import type { QuizAnswers } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -352,6 +357,10 @@ interface DayContextInput {
   auditDone: number | null;
   auditTotal: number | null;
   auditMissedBySection: Partial<Record<SectionId, number>>;
+  /** Recent REAL logged-meal days (meal tracker), newest first.
+   *  Empty when the user logged nothing — diet tasks then design
+   *  from targets/protocols only, never invented food. */
+  meals: MealDaySummary[];
 }
 
 /** One protocol-pool entry (mode "daily" only) — the client's
@@ -382,6 +391,7 @@ const SYSTEM_PROMPT = [
   "Safety floor only: suggest daily habits — no drugs, steroids, surgery, or medical procedures.",
   "Every task must say WHY it exists, tied to the specific score and reason it addresses.",
   "Keep titles short (under 10 words), details concrete (what to do, how much, when), frequencies real (daily, 3x/week, weekly).",
+  "LOGGED MEALS: when the persona carries meal-log days, the diet section designs from that real food — close the actual protein gap, react to the actual kcal range and sodium, and name the logged foods in the whyYou. A day with 1-2 meals tracked is a PARTIAL log, not a full day's intake: never call it under-eating. When no meal log is given, never claim the user ate anything.",
 ].join(" ");
 
 // Daily mode (the nightly build): one guided day, designed by
@@ -392,7 +402,7 @@ const SYSTEM_PROMPT = [
 // about its source.
 const DAILY_SYSTEM_PROMPT = [
   "You are a looksmaxxing coach designing ONE guided day — tomorrow — for a specific user.",
-  "You design from the PERSONA you are given (their scan scores, last night's audit, check-ins, adherence, goals, attributes) and the RESOURCES listed (their protocols, KB excerpts, retrieved methods).",
+  "You design from the PERSONA you are given (their scan scores, last night's audit, check-ins, adherence, goals, attributes, and any real logged meals) and the RESOURCES listed (their protocols, KB excerpts, retrieved methods).",
   "Match resources against the persona: a resource that does not fit this user never makes the day. Never invent scores, never re-judge the face, never promise outcomes.",
   "Protocols first: select, adapt and extend the user's own protocol tasks before anything else. Beyond the protocols is allowed where it helps — a real method from the retrieved library or your knowledge of real published methods — and every beyond-protocol task names its source.",
   "Safety floor only: suggest daily habits — no drugs, steroids, surgery, or medical procedures, and no prescription-only recommendations.",
@@ -629,6 +639,14 @@ export function buildDailyUserText(
     }
     if (day.daysSinceScan !== null) {
       lines.push(`- Days since the latest scan: ${day.daysSinceScan}.`);
+    }
+    if (day.meals.length > 0) {
+      lines.push(
+        "- Logged meals (real tracked food, newest first — design the diet section from this):"
+      );
+      for (const mealDay of day.meals) {
+        lines.push(`  ${formatMealSummary(mealDay)}`);
+      }
     }
   }
   if (day && day.yesterdayTasks.length > 0) {
@@ -1353,6 +1371,19 @@ function parseDayContext(raw: unknown): DayContextInput | null {
     }
   }
   const weakestSection = str(d.weakestSection, 20);
+  const meals: MealDaySummary[] = [];
+  if (Array.isArray(d.meals)) {
+    for (const rawMeal of d.meals.slice(0, 3)) {
+      const parsed = parseMealSummary(rawMeal);
+      // A summary with no meals or no day is not real logged food.
+      if (parsed && parsed.meals >= 1 && /^\d{4}-\d{2}-\d{2}$/.test(parsed.day)) {
+        meals.push({
+          ...parsed,
+          items: parsed.items?.map((i) => i.slice(0, 60)),
+        });
+      }
+    }
+  }
   return {
     journeyDay: num(d.journeyDay),
     journeyWeek: num(d.journeyWeek),
@@ -1379,6 +1410,7 @@ function parseDayContext(raw: unknown): DayContextInput | null {
     auditDone: auditRaw ? num(auditRaw.done) : null,
     auditTotal: auditRaw ? num(auditRaw.total) : null,
     auditMissedBySection: auditMissed,
+    meals,
   };
 }
 
