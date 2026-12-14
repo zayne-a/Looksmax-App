@@ -168,14 +168,14 @@ function thinkingLevelFor(model: string): "minimal" | "low" {
 // different projects, so one project's blown bucket must not stop
 // the ladder (the old "2 consecutive quota errors stop Flash" rule
 // is gone: every key gets its attempt).
-const ATTEMPT_TIMEOUT_MS = 25_000;
+const ATTEMPT_TIMEOUT_MS = 20_000;
 const OVERALL_DEADLINE_MS = 55_000;
 const MAX_FLASH_KEYS = 8;
 // NativeMode speed method, adapted for vision: a second healthy
 // distinct-account Flash key joins after 6s, then Flash escalation
 // and another lead key stagger in. First quality-gated result wins
 // and aborts losers. No Lite attempt can ever produce this score.
-const HEDGE_STAGGER_MS = 3_000;
+const HEDGE_STAGGER_MS = 8_000;
 const KEY_COOLDOWN_MS = 60_000;
 // v6 speed pass: a 403 is a dead/revoked key — rest it far longer
 // than a quota cooldown so later requests stop wasting attempts
@@ -624,14 +624,23 @@ function extractText(data: unknown): string | null {
  *  ("hair not visible") is a real answer, not a failure. v5 scores
  *  are NOT re-centred (RECENTER_SHIFT is 0 — the frozen calibration
  *  is the translation, not a shift). */
+function numericValue(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
 function parseEntry(entry: unknown): CriterionScore {
   let score: number | null = null;
   let reason = "";
   if (typeof entry === "object" && entry !== null) {
-    const s = (entry as { score?: unknown }).score;
+    const s = numericValue((entry as { score?: unknown }).score);
     const r = (entry as { reason?: unknown }).reason;
     if (s === null) score = null;
-    else if (typeof s === "number" && Number.isFinite(s)) {
+    else {
       score = clamp(clamp(s, 0, 100) - RECENTER_SHIFT, 0, 100);
     }
     if (typeof r === "string") reason = r.slice(0, 200);
@@ -1029,13 +1038,10 @@ function passesScoringQualityGate(
   for (const entry of [parsed.criteria.hairFraming, parsed.criteria.photoQuality]) {
     if (entry.score === null && entry.reason.trim().length === 0) return false;
   }
-  if (includeRegions) {
-    if (!parsed.regions) return false;
-    const numericRegions = Object.values(parsed.regions).filter(
-      (entry) => entry.score !== null
-    ).length;
-    if (numericRegions < 3) return false;
-  }
+  // Regions are display detail. A complete soft slice must not
+  // be discarded because optional region reads are partial;
+  // doing so turned valid Pro replies into ai_unavailable.
+  void includeRegions;
   return true;
 }
 
@@ -1315,12 +1321,12 @@ export async function POST(req: NextRequest) {
   const modelOrder = [
     FLASH_LEAD,
     FLASH_LEAD,
+    FLASH_LEAD,
+    FLASH_LEAD,
+    FLASH_LEAD,
     FLASH_ALT,
     FLASH_LEAD,
     FLASH_ALT2,
-    FLASH_LEAD,
-    FLASH_ALT,
-    FLASH_LEAD,
   ];
   const race = await hedgedAttempts(
     flashKeys.map((ki, i) => ({
@@ -1394,6 +1400,22 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  console.error("[score-ai] all attempts failed", {
+    started: race.started,
+    failures: race.failures.map(({ attempt, failure }) => ({
+      model: attempt.model,
+      keyIndex: attempt.keyIndex,
+      error: failure.error,
+      quota: Boolean(failure.quota),
+      fatal: Boolean(failure.fatal),
+      timedOut: Boolean(failure.timedOut),
+    })),
+    includeRegions,
+    hasSide: sidePhoto !== null,
+    photoChars: photo.length,
+    sideChars: sidePhoto?.base64.length ?? 0,
+    latencyMs: Date.now() - startedAt,
+  });
   const sawFlashQuota = race.failures.some(({ failure }) => failure.quota);
   const lastError =
     race.failures.at(-1)?.failure.error ?? "deadline reached";
