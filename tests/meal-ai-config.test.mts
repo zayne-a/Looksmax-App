@@ -16,7 +16,7 @@ const check = (name, fn) => {
 };
 
 check("smartest current Flash leads, older Flash is fallback", () => {
-  assert.strictEqual(MEAL_LEAD_MODEL, "gemini-3.8-flash");
+  assert.strictEqual(MEAL_LEAD_MODEL, "gemini-3-flash-preview");
   assert.strictEqual(MEAL_FALLBACK_MODEL, "gemini-3.6-flash");
 });
 
