@@ -456,6 +456,12 @@ const DAILY_CAP = 60;
 
 function overCap(ip: string): boolean {
   const now = Date.now();
+  // Bound the map: expired entries are dead weight on a warm instance.
+  if (ipHits.size > 5000) {
+    for (const [k, v] of ipHits) {
+      if (now > v.resetAt) ipHits.delete(k);
+    }
+  }
   const rec = ipHits.get(ip);
   if (!rec || now > rec.resetAt) {
     ipHits.set(ip, { count: 1, resetAt: now + DAY_MS });
@@ -993,6 +999,20 @@ async function handleCoach(
     .from("chat_messages")
     .insert({ user_id: userId, role: "user", content: message });
 
+  // Greeting short-circuit: a plain hi gets a short coach reply,
+  // persisted like any exchange (the old code returned the SUPPORT
+  // menu inside coach mode, unpersisted, after building the full
+  // context — the thread then showed a user message with no reply).
+  if (!replyLanguage && /^(hi+|hello|hey|yo)[!. ]*$/i.test(message)) {
+    const reply =
+      "Hey. I'm Max, your coach. Ask me about your scan, today's plan, or what to fix first — and I'll tell you straight.";
+    await admin
+      .from("chat_messages")
+      .insert({ user_id: userId, role: "assistant", content: reply });
+    if (stream) return streamResponse(async (emit) => emit(reply));
+    return NextResponse.json({ reply });
+  }
+
   const context = await buildCoachContext(admin, userId).catch(() => "");
   // Scraped-methods retrieval (Slice 5): when the question matches
   // public looksmaxxing guides, their summaries ride along in the
@@ -1020,16 +1040,6 @@ async function handleCoach(
       }${context ? `\n\n${context}` : ""}${
         replyLanguage ? languageDirective(replyLanguage) : ""
       }`;
-  // Greeting short-circuit (support only): a plain hi gets a short
-  // support menu, never coaching, and burns no AI quota.
-  if (!replyLanguage && /^(hi+|hello|hey|yo)[!. ]*$/i.test(message)) {
-    const reply = isApp
-      ? "Hey, I'm Max, MewMax support. Ask me about the [scan](app:/scan), [Pro pricing](app:/paywall), your [daily plan](app:/(tabs)/routine), the [Vault](app:/vault), or the creator program."
-      : "Hey, I'm Max, MewMax support. Ask me about the AI PSL scan in the app, pricing, the daily plan, the [Vault](https://looksmax-app-ten.vercel.app/vault), or the creator program.";
-    if (stream) return streamResponse(async (emit) => emit(reply));
-    return NextResponse.json({ reply });
-  }
-
   const contents = [
     ...normaliseHistory(body.history),
     { role: "user", parts: [{ text: message }] },
@@ -1145,6 +1155,14 @@ export async function POST(req: Request) {
     );
   }
 
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  if (!message || message.length > 800) {
+    return NextResponse.json(
+      { error: "Ask a question about the app (up to 800 characters)." },
+      { status: 400 }
+    );
+  }
+
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   if (overCap(ip)) {
@@ -1158,13 +1176,6 @@ export async function POST(req: Request) {
     );
   }
 
-  const message = typeof body.message === "string" ? body.message.trim() : "";
-  if (!message || message.length > 800) {
-    return NextResponse.json(
-      { error: "Ask a question about the app (up to 800 characters)." },
-      { status: 400 }
-    );
-  }
   const contents = [
     ...normaliseHistory(body.history),
     { role: "user", parts: [{ text: message }] },
