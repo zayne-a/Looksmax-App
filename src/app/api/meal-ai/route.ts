@@ -204,6 +204,52 @@ async function reservePhotoSlot(
   return next;
 }
 
+/** Give a reserved slot back when the SERVICE failed (AI
+ *  unavailable / unreadable reply) — the user got no analysis, so
+ *  it must not eat one of today's 6. An honest "no food recognised"
+ *  still counts: the analysis ran. Best-effort, like the reserve. */
+async function releasePhotoSlot(
+  admin: Admin,
+  userId: string,
+  day: string,
+  reservedCount: number
+): Promise<void> {
+  const memKey = `${userId}:${day}`;
+  if (memoryCounts.get(memKey) === reservedCount) {
+    memoryCounts.set(memKey, Math.max(0, reservedCount - 1));
+  }
+  try {
+    const countKey = mealAiCountKey(day);
+    const { data } = await admin
+      .from("daily_logs")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("day", day)
+      .maybeSingle();
+    const existing = (data as Record<string, unknown> | null) ?? null;
+    if (!existing) return;
+    const answers = {
+      ...((existing.answers as Record<string, unknown> | undefined) ?? {}),
+      [countKey]: String(Math.max(0, reservedCount - 1)),
+    };
+    await admin.from("daily_logs").upsert(
+      {
+        user_id: userId,
+        day,
+        answers,
+        habits: existing.habits ?? {},
+        water_ml: existing.water_ml ?? 0,
+        calories: existing.calories ?? null,
+        weight_kg: existing.weight_kg ?? null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,day" }
+    );
+  } catch {
+    // Best effort only.
+  }
+}
+
 // ---------- Gemini call (flash, temperature 0, JSON out) ----------
 
 interface GeminiResult {
@@ -443,17 +489,24 @@ async function barcodeLookup(code: string): Promise<NextResponse> {
       : null);
   const sodium100g = num(n["sodium_100g"]); // grams in OFF
   const salt100g = num(n["salt_100g"]);
+  // OFF is crowd-sourced: bound every field to the physically
+  // possible per-100g range (same caps as the label validator) —
+  // an out-of-range entry reads as unknown, never as fact.
+  const bounded = (v: number | null, hi: number): number | null =>
+    v === null || v > hi ? null : v;
   const per100: Partial<Record<keyof Nutrients, number | null>> = {
-    kcal: kcal100 === null ? null : Math.round(kcal100),
-    proteinG: num(n["proteins_100g"]),
-    carbsG: num(n["carbohydrates_100g"]),
-    fatG: num(n["fat_100g"]),
-    sodiumMg:
+    kcal: bounded(kcal100 === null ? null : Math.round(kcal100), 950),
+    proteinG: bounded(num(n["proteins_100g"]), 100),
+    carbsG: bounded(num(n["carbohydrates_100g"]), 100),
+    fatG: bounded(num(n["fat_100g"]), 100),
+    sodiumMg: bounded(
       sodium100g !== null
         ? Math.round(sodium100g * 1000)
         : salt100g !== null
           ? Math.round(salt100g * 400)
           : null,
+      40000
+    ),
   };
   const present = Object.entries(per100).filter(([, v]) => v !== null);
   if (present.length === 0) {
@@ -463,7 +516,11 @@ async function barcodeLookup(code: string): Promise<NextResponse> {
       422
     );
   }
-  const servingG = num(product.serving_quantity);
+  const servingRaw = num(product.serving_quantity);
+  const servingG =
+    servingRaw !== null && servingRaw > 0 && servingRaw <= 2000
+      ? servingRaw
+      : null;
   const perServing =
     servingG !== null && servingG > 0 && isComplete(per100)
       ? nutrientsForGrams(per100, servingG)
@@ -513,7 +570,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       {
         ok: false,
         error: "pro_only",
-        detail: "Meal tracking is part of Mewmax Pro.",
+        detail: "Meal tracking is part of MewMax Pro.",
       },
       { status: 403 }
     );
@@ -580,7 +637,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     .digest("hex");
   const cached = cacheGet(hash);
   if (cached) {
-    return NextResponse.json({ ...cached, day, cached: true });
+    // The cached payload's photo count is from when it was first
+    // analysed — serving it today would misstate today's usage.
+    return NextResponse.json({
+      ...cached,
+      day,
+      cached: true,
+      photoCountToday: null,
+      dailyPhotoCap: DAILY_PHOTO_CAP,
+    });
   }
 
   const photoCount = await reservePhotoSlot(admin, ent.userId, day);
@@ -602,6 +667,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     mimeType
   );
   if (!result.ok) {
+    await releasePhotoSlot(admin, ent.userId, day, photoCount);
     return err(
       "meal_ai_unavailable",
       `Meal AI could not analyse the photo (${result.error}). Try again in a minute.`,
@@ -610,6 +676,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   const parsed = parseJsonReply(result.text);
   if (!parsed) {
+    await releasePhotoSlot(admin, ent.userId, day, photoCount);
     return err(
       "meal_ai_unavailable",
       "Meal AI returned an unreadable reply. Try again.",
@@ -692,7 +759,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     confidence:
       typeof confRaw === "number" && Number.isFinite(confRaw)
         ? Math.min(1, Math.max(0, Math.round(confRaw * 100) / 100))
-        : 0,
+        : null,
     notes: typeof parsed.notes === "string" ? parsed.notes.slice(0, 300) : "",
     photoCountToday: photoCount,
     dailyPhotoCap: DAILY_PHOTO_CAP,
