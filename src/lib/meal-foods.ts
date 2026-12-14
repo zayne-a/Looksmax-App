@@ -202,8 +202,9 @@ export interface MealItemInput {
   gramsLow: number;
   gramsEstimate: number;
   gramsHigh: number;
-  /** 0..1 identification confidence. */
-  confidence: number;
+  /** 0..1 identification confidence, null when the AI stated none
+   *  (unknown is not 0 — 0 would claim maximum uncertainty). */
+  confidence: number | null;
   notes: string;
   hiddenIngredients: string[];
 }
@@ -248,7 +249,8 @@ export function validateMealItems(raw: unknown): {
 } {
   if (!Array.isArray(raw)) return { items: [], dropped: 0 };
   const items: MealItemInput[] = [];
-  let dropped = 0;
+  // Items past the cap are dropped too — say so in the count.
+  let dropped = Math.max(0, raw.length - MAX_MEAL_ITEMS);
   for (const entry of raw.slice(0, MAX_MEAL_ITEMS)) {
     const e = (typeof entry === "object" && entry !== null ? entry : {}) as Record<
       string,
@@ -273,7 +275,8 @@ export function validateMealItems(raw: unknown): {
       gramsLow: Math.round(low),
       gramsEstimate: Math.round(clamp(estimate, low, high)),
       gramsHigh: Math.round(high),
-      confidence: conf === null ? 0 : round1(clamp(conf, 0, 1) * 100) / 100,
+      confidence:
+        conf === null ? null : round1(clamp(conf, 0, 1) * 100) / 100,
       notes: typeof e.notes === "string" ? e.notes.slice(0, 200) : "",
       hiddenIngredients: Array.isArray(e.hiddenIngredients)
         ? e.hiddenIngredients
@@ -357,8 +360,13 @@ export function parseMealSummary(raw: unknown): MealDaySummary | null {
   const o = obj as Record<string, unknown>;
   const kcal = finiteNum(o.kcal);
   const proteinG = finiteNum(o.proteinG);
-  if (kcal === null || proteinG === null) return null;
-  const num = (v: unknown) => finiteNum(v) ?? undefined;
+  if (kcal === null || proteinG === null || kcal < 0 || proteinG < 0) {
+    return null;
+  }
+  const num = (v: unknown) => {
+    const n = finiteNum(v);
+    return n === null || n < 0 ? undefined : n;
+  };
   return {
     day: typeof o.day === "string" ? o.day : "",
     meals: Math.max(0, Math.round(finiteNum(o.meals) ?? 0)),
@@ -366,8 +374,8 @@ export function parseMealSummary(raw: unknown): MealDaySummary | null {
     kcalLow: num(o.kcalLow),
     kcalHigh: num(o.kcalHigh),
     proteinG: round1(proteinG),
-    carbsG: round1(finiteNum(o.carbsG) ?? 0),
-    fatG: round1(finiteNum(o.fatG) ?? 0),
+    carbsG: round1(Math.max(0, finiteNum(o.carbsG) ?? 0)),
+    fatG: round1(Math.max(0, finiteNum(o.fatG) ?? 0)),
     sodiumMg: num(o.sodiumMg),
     items: Array.isArray(o.items)
       ? o.items.filter((i): i is string => typeof i === "string").slice(0, 12)
