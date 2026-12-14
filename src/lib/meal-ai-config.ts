@@ -9,7 +9,9 @@
 
 import { parseKeyPool } from "./gemini-hedge.ts";
 
-export const MEAL_LEAD_MODEL = "gemini-3.8-flash";
+// 2026-12-14 live probe: 3.8 rejects minimal thinking (HTTP 400)
+// and 503s under demand; 3-flash-preview answers vision in 6-9s.
+export const MEAL_LEAD_MODEL = "gemini-3-flash-preview";
 export const MEAL_FALLBACK_MODEL = "gemini-3.6-flash";
 
 export interface MealKeySelection {
