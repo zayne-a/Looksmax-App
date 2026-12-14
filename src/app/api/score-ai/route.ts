@@ -239,6 +239,8 @@ const POTENTIAL_MARGIN = 0.1;
 /** Band a computed Potential value into [5, 7.5] and above `score`
  *  (null when no score base exists — band only, no margin). */
 function clampPotential(value: number, score: number | null): number {
+  if (!Number.isFinite(value)) value = POTENTIAL_MIN;
+  if (score !== null && !Number.isFinite(score)) score = null;
   if (score !== null && score >= POTENTIAL_MAX) return round2(score);
   const lo =
     score === null
@@ -397,6 +399,55 @@ const SYSTEM_PROMPT = [
   "Keep each reason under 10 words.",
 ].join(" ");
 
+/** Geometry payload whitelist. The client-supplied geometry object
+ *  is JSON-stringified into the prompt and drives the assembly, so
+ *  it must be bounded: known numeric fields only, finite, on their
+ *  scales. Anything else (strings, nested objects, 1e9 buckets) is
+ *  dropped/clamped — a malformed payload can no longer inflate the
+ *  prompt, inject prompt text, or manufacture an 8.0 from buckets
+ *  no measurement produced. Legit clients send exactly these. */
+const GEOMETRY_METRIC_KEYS = [
+  "esr","thirds","tilt","cheek","symmetry","totalHW","bigonial",
+  "chinPhiltrum","midface","mouthNose","browSete","oneEye",
+  "eyeAspect","eyeMouth","lipRatio","browTilt","bitemporal","fwhr",
+] as const;
+
+function sanitiseGeometry(
+  raw: Record<string, unknown> | null
+): Record<string, unknown> | null {
+  if (!raw) return null;
+  const out: Record<string, unknown> = {};
+  const num = (v: unknown, lo: number, hi: number): number | null =>
+    typeof v === "number" && Number.isFinite(v) ? clamp(v, lo, hi) : null;
+  for (const k of ["harmony", "dimorphism", "definition"] as const) {
+    const v = num(raw[k], 0, 100);
+    if (v !== null) out[k] = v;
+  }
+  const gp = num(raw.geometryPsl, 0, 10);
+  if (gp !== null) out.geometryPsl = gp;
+  for (const k of ["misfit", "tailFrac", "poseConf"] as const) {
+    const v = num(raw[k], 0, 1);
+    if (v !== null) out[k] = v;
+  }
+  if (
+    typeof raw.metricScores === "object" &&
+    raw.metricScores !== null &&
+    !Array.isArray(raw.metricScores)
+  ) {
+    const ms: Record<string, number> = {};
+    const src = raw.metricScores as Record<string, unknown>;
+    for (const k of GEOMETRY_METRIC_KEYS) {
+      const v = num(src[k], 0, 100);
+      if (v !== null) ms[k] = v;
+    }
+    if (Object.keys(ms).length > 0) out.metricScores = ms;
+  }
+  if (raw.gender === "male" || raw.gender === "female") {
+    out.gender = raw.gender;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function buildUserText(
   geometry: Record<string, unknown> | null,
   includeRegions: boolean,
@@ -542,8 +593,13 @@ function extractText(data: unknown): string | null {
   if (typeof content !== "object" || content === null) return null;
   const parts = (content as { parts?: unknown }).parts;
   if (!Array.isArray(parts) || parts.length === 0) return null;
-  const text = (parts[0] as { text?: unknown }).text;
-  return typeof text === "string" ? text : null;
+  const text = parts
+    .map((part) => {
+      const t = (part as { text?: unknown }).text;
+      return typeof t === "string" ? t : "";
+    })
+    .join("");
+  return text.length > 0 ? text : null;
 }
 
 /** Parse one { score, reason } entry. Null score WITH a reason
@@ -618,7 +674,9 @@ function parseScoring(
   const rawScoreOf = (e: unknown): number | null => {
     if (typeof e !== "object" || e === null) return null;
     const s = (e as { score?: unknown }).score;
-    return typeof s === "number" && Number.isFinite(s) ? s : null;
+    return typeof s === "number" && Number.isFinite(s)
+      ? clamp(s, 0, 100)
+      : null;
   };
   for (const name of CRITERIA) {
     if (name === "photoQuality") continue;
@@ -707,7 +765,10 @@ function gPartOf(geometry: Record<string, unknown> | null): number | null {
   if (
     typeof h !== "number" ||
     typeof d !== "number" ||
-    typeof def !== "number"
+    typeof def !== "number" ||
+    !Number.isFinite(h) ||
+    !Number.isFinite(d) ||
+    !Number.isFinite(def)
   ) {
     return null;
   }
@@ -779,7 +840,10 @@ function assembleHybrid(
   if (
     typeof h !== "number" ||
     typeof d !== "number" ||
-    typeof def !== "number"
+    typeof def !== "number" ||
+    !Number.isFinite(h) ||
+    !Number.isFinite(d) ||
+    !Number.isFinite(def)
   ) {
     return { blendedPsl: null, hybrid: null };
   }
@@ -1152,10 +1216,11 @@ export async function POST(req: NextRequest) {
       sidePhoto = { base64: b.sidePhoto, mimeType: sideMime };
     }
   }
-  const geometry =
+  const geometry = sanitiseGeometry(
     typeof b.geometry === "object" && b.geometry !== null
       ? (b.geometry as Record<string, unknown>)
-      : null;
+      : null
+  );
   // Mode comes from the SERVER tier, not the client flag: regions are
   // scored only for premium/admin callers. A premium caller may still
   // ask for free mode (includeRegions=false); a free caller asking for
