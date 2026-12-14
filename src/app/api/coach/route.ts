@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { fallbackConfigured, openFallbackStream } from "@/lib/ai-providers";
+import { parseKeyPool } from "@/lib/gemini-hedge";
 import { MAX_VOICE, COACH_LAYER } from "@/lib/max-voice";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
 import {
@@ -51,6 +52,9 @@ const KEY_COOLDOWN_MS = 60_000;
 const ATTEMPT_TIMEOUT_MS = 12_000;
 const FIRST_TOKEN_WAIT_MS = 8_000;
 const HEDGE_WAIT_MS = 10_000;
+// NativeMode stagger: second key joins only if first has produced
+// no token after 1.4s, instead of always burning two attempts.
+const HEDGE_STAGGER_MS = 1_400;
 const WINNER_STREAM_TIMEOUT_MS = 55_000;
 const OVERALL_BUDGET_MS = 25_000;
 const CAPACITY_BREAKER = 3;
@@ -63,13 +67,7 @@ const keyCooldowns = new Map<number, number>();
 let keyCursor = 0;
 
 function getApiKeys(): string[] {
-  const pool = (process.env.GEMINI_API_KEYS ?? "")
-    .split(",")
-    .map((k) => k.trim())
-    .filter((k) => k.length > 0);
-  if (pool.length > 0) return pool;
-  const single = process.env.GEMINI_API_KEY?.trim();
-  return single ? [single] : [];
+  return parseKeyPool(process.env.GEMINI_API_KEYS, process.env.GEMINI_API_KEY);
 }
 
 function isKeyCoolingDown(index: number, now: number): boolean {
@@ -211,7 +209,7 @@ async function buildContext(admin: Admin, userId: string): Promise<string> {
       }
     | undefined;
   if (plan) {
-    lines.push(`THEIR PLAN: ${plan.headline ?? "Mewmax protocol"}`);
+    lines.push(`THEIR PLAN: ${plan.headline ?? "MewMax protocol"}`);
     const fixes = (plan.priorityFixes ?? [])
       .map((f) => f.title)
       .filter(Boolean)
@@ -426,7 +424,12 @@ function startAttempt(
             role: t.role === "assistant" ? "model" : "user",
             parts: [{ text: t.content }],
           })),
-          generationConfig: { temperature: 0.7, maxOutputTokens: 4096 },
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 4096,
+            // NativeMode diagnosis: default thinking hangs Flash.
+            thinkingConfig: { thinkingLevel: "minimal" },
+          },
         }),
       });
       if (!res.ok || !res.body) {
@@ -543,25 +546,32 @@ async function selectAttempt(
     model: string,
     keyIdxs: number[]
   ): Promise<Winner | null> => {
-    const attempts = keyIdxs.map((i) =>
-      startAttempt(i, keys[i], model, system, turns)
-    );
     let capacityStreak = 0;
     return await new Promise<Winner | null>((resolve) => {
+      const attempts: CoachAttempt[] = [];
+      let launched = 0;
       let settledCount = 0;
       let done = false;
+      let staggerTimer: ReturnType<typeof setTimeout> | undefined;
       const waitTimer = setTimeout(() => {
         if (done) return;
         done = true;
+        if (staggerTimer) clearTimeout(staggerTimer);
         attempts.forEach((a) => a.cancel());
         resolve(null);
       }, HEDGE_WAIT_MS);
-      attempts.forEach((a) => {
+
+      const launch = () => {
+        if (done || launched >= keyIdxs.length) return;
+        const i = keyIdxs[launched++];
+        const a = startAttempt(i, keys[i], model, system, turns);
+        attempts.push(a);
         void a.nextDelta().then((text) => {
           if (done) return;
-          if (text !== null) {
+          if (text !== null && text.trim().length > 0) {
             done = true;
             clearTimeout(waitTimer);
+            if (staggerTimer) clearTimeout(staggerTimer);
             attempts.forEach((o) => {
               if (o !== a) o.cancel();
             });
@@ -576,19 +586,31 @@ async function selectAttempt(
             if (capacityStreak >= CAPACITY_BREAKER) {
               done = true;
               clearTimeout(waitTimer);
+              if (staggerTimer) clearTimeout(staggerTimer);
               attempts.forEach((o) => o.cancel());
               resolve(null);
               return;
             }
           }
           settledCount += 1;
-          if (settledCount >= attempts.length) {
+          if (launched < keyIdxs.length) {
+            if (staggerTimer) clearTimeout(staggerTimer);
+            staggerTimer = undefined;
+            launch();
+          } else if (settledCount >= attempts.length) {
             done = true;
             clearTimeout(waitTimer);
             resolve(null);
           }
         });
-      });
+        if (launched < keyIdxs.length && !staggerTimer) {
+          staggerTimer = setTimeout(() => {
+            staggerTimer = undefined;
+            launch();
+          }, HEDGE_STAGGER_MS);
+        }
+      };
+      launch();
     });
   };
 
@@ -697,7 +719,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
   if (!ent.is_premium && !ent.is_admin) {
     return NextResponse.json(
-      { error: "pro_only", message: "The AI Coach is part of Mewmax Pro." },
+      { error: "pro_only", message: "The AI Coach is part of MewMax Pro." },
       { status: 403 }
     );
   }
