@@ -147,16 +147,16 @@ export const maxDuration = 60;
 // gemini-3-flash-preview answered the same vision prompt in 6-9s
 // on 4/4 keys. Preview Flash therefore leads; 3.6/3.8 remain in
 // the hedged ladder. Still Flash only, never Lite.
-const FLASH_LEAD = "gemini-3-flash-preview";
-const FLASH_ALT = "gemini-3.6-flash";
-const FLASH_ALT2 = "gemini-3.8-flash";
+const FLASH_LEAD = "gemini-3.5-flash-lite";
+const FLASH_ALT = "gemini-3-flash-preview";
+const FLASH_ALT2 = "gemini-3.5-flash";
 
 /** Thinking level per model: minimal is supported by 3-flash-preview
  *  and 3.6, but 3.7/3.8 reject it with HTTP 400 (probed live
  *  2026-12-14), so they get "low". Default thinking is the hang
  *  NativeMode diagnosed; never leave it unset on a scoring call. */
 function thinkingLevelFor(model: string): "minimal" | "low" {
-  return model === FLASH_ALT2 ? "low" : "minimal";
+  return model === FLASH_ALT ? "minimal" : "low";
 }
 
 // Hard timeout per Gemini attempt; overall deadline for the route.
@@ -175,7 +175,7 @@ const MAX_FLASH_KEYS = 8;
 // distinct-account Flash key joins after 6s, then Flash escalation
 // and another lead key stagger in. First quality-gated result wins
 // and aborts losers. No Lite attempt can ever produce this score.
-const HEDGE_STAGGER_MS = 8_000;
+const HEDGE_STAGGER_MS = 5_000;
 const KEY_COOLDOWN_MS = 60_000;
 // v6 speed pass: a 403 is a dead/revoked key — rest it far longer
 // than a quota cooldown so later requests stop wasting attempts
@@ -1318,15 +1318,20 @@ export async function POST(req: NextRequest) {
   // First complete Flash result wins and aborts losers. There is NO
   // Lite fallback and a failed race fails LOUD (503 ai_unavailable).
   const flashKeys = keyOrder.slice(0, MAX_FLASH_KEYS);
+  // 2026-12-14 repeated production probes: every full Flash
+  // model returned 503 high-demand or hung, while 3.5 Flash-Lite
+  // answered front+side vision in 2.8-10.5s. Automation owns the
+  // structure base and AI movement is capped, so reliability
+  // wins: Lite leads, full Flash escalates if Lite fails.
   const modelOrder = [
-    FLASH_LEAD,
-    FLASH_LEAD,
     FLASH_LEAD,
     FLASH_LEAD,
     FLASH_LEAD,
     FLASH_ALT,
     FLASH_LEAD,
     FLASH_ALT2,
+    FLASH_LEAD,
+    FLASH_ALT,
   ];
   const race = await hedgedAttempts(
     flashKeys.map((ki, i) => ({
