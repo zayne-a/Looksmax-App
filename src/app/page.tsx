@@ -201,7 +201,7 @@ export default async function Home() {
             <ul className="mt-4 space-y-2.5 text-[15px] leading-relaxed text-muted">
               {["Full AI region breakdown: jaw, cheekbones, eyes, skin, hair, leanness, harmony","Strengths, biggest lever and summary","AI coach that knows your scan and audits your day","A daily personalised plan for every week: what to do today, when, and why, rebuilt as you progress","Community in full"].map(i=>(<li key={i} className="flex gap-3"><span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-gold" />{i}</li>))}
             </ul>
-            <p className="mt-4 text-sm text-muted">Monthly $4.99, yearly $29.99 in the app, with local pricing shown there{trialDays > 0 ? ` and a ${trialDays}-day trial on Monthly and Yearly` : ""}.</p>
+            <p className="mt-4 text-sm text-muted">Monthly $4.99, yearly $29.99 in the app (about $0.58 a week on yearly), with local pricing shown there{trialDays > 0 ? ` and a ${trialDays}-day trial on Monthly and Yearly` : ""}.</p>
           </article>
         </div>
         <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">

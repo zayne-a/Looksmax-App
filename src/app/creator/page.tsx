@@ -3,9 +3,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  title: "Creator Tools — Mewmax",
+  title: "Creator Tools — MewMax",
   description:
-    "Free creator templates: the Ascend countdown card, the cleaner ratings card and the full ratings card, in Mewmax black and mint.",
+    "Free creator templates: the Ascend countdown card, the cleaner ratings card and the full ratings card, in MewMax black and mint.",
 };
 
 const MINT = "#5EEAD4";

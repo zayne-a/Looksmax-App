@@ -24,11 +24,13 @@ export const metadata: Metadata = {
   title: "MewMax — AI PSL Score out of 8, Looksmax Coach and Protocols",
   description:
     "Get your AI PSL score out of 8 and Potential from a specialised AI face analysis, front and side. Region breakdown, personalised protocols and an AI looksmax coach that builds your day. Free score in the app.",
+  alternates: { canonical: "/" },
   openGraph: {
+    url: "/",
     title: "MewMax — AI PSL Score out of 8, Looksmax Coach and Protocols",
     description:
       "Get your AI PSL score out of 8 and Potential from a specialised AI face analysis, front and side. Region breakdown, personalised protocols and an AI looksmax coach that builds your day. Free score in the app.",
-    siteName: "Mewmax",
+    siteName: "MewMax",
     type: "website",
   },
   twitter: {

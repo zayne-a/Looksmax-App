@@ -5,7 +5,7 @@ import { Reveal } from "@/components/motion";
 import { GUIDES, GUIDE_CATEGORIES } from "@/lib/guides";
 
 export const metadata = {
-  title: "Guides — Mewmax",
+  title: "Guides — MewMax",
   description:
     "The clear, general advice library: skincare, hair, jawline, posture, sleep, nutrition, gym and style — no fluff, no miracle claims.",
 };
@@ -84,7 +84,7 @@ export default function GuidesPage() {
             Guides are general. Your plan is personal.
           </h2>
           <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-muted">
-            These pages explain the principles. Your Mewmax plan sequences
+            These pages explain the principles. Your MewMax plan sequences
             them against your own measurements, skin readings and goals —
             with a weekly loop that adjusts as you go.
           </p>

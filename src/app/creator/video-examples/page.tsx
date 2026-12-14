@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { VideoExamplesLoader } from "@/components/creator/VideoExamples";
 
 export const metadata: Metadata = {
-  title: "Video Examples — Mewmax Creator Tools",
+  title: "Video Examples — MewMax Creator Tools",
   description:
-    "Example videos showing the Mewmax creator templates in action.",
+    "Example videos showing the MewMax creator templates in action.",
 };
 
 /**
