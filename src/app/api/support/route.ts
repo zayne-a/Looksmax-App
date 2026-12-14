@@ -5,6 +5,7 @@ import { getAppSettings } from "@/lib/settings";
 import type { FaceMeasurements } from "@/lib/types";
 import { MAX_VOICE, SUPPORT_VOICE, COACH_LAYER, languageDirective } from "@/lib/max-voice";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
+import { parseKeyPool } from "@/lib/gemini-hedge";
 import {
   formatMealSummary,
   mealSummaryKey,
@@ -79,13 +80,13 @@ LEARN, VAULT, GUIDES, TOOLBOX
 - How your scan works: https://looksmax-app-ten.vercel.app/how-the-scan-works
 
 CREATOR PROGRAM (creators earn by posting videos — answer these questions from the facts here ONLY)
-- The program: creators post looksmaxxing videos using Mewmax ratings overlays, submit them through the Creator Portal, and earn view bounties. The community hub is the MEWMAX CREATORS Discord server — invite: https://discord.gg/HnRdpkwNQ2 (join it first; the full rulebook is pinned in its channels).
+- The program: creators post looksmaxxing videos using MewMax ratings overlays, submit them through the Creator Portal, and earn view bounties. The community hub is the MEWMAX CREATORS Discord server — invite: https://discord.gg/HnRdpkwNQ2 (join it first; the full rulebook is pinned in its channels).
 - How it works, step by step: 1) Join the Discord server. 2) Log in to the Creator Portal at looksmax-app-ten.vercel.app/portal with your Discord account, then connect and verify your TikTok / Instagram account there. 3) Make videos with the free Creator Tools at /creator — the countdown template and the clean + full ratings templates that produce the ratings overlays. 4) Post to TikTok and Instagram following the video requirements below. 5) Submit each video in the portal at /portal/submit. 6) Get paid monthly.
 - The Discord server (MEWMAX CREATORS) — channel map, so you can send people to the exact channel: #how-it-works = the program steps; #video-requirements = the full video rulebook; #submit-videos = submission info (it points you to the portal); #payment-info = the tiers and payment methods; #how-to-get-us-viewers = guides for building a US / Tier-1 audience; #frequently-asked-questions = the FAQ; #announcements = payout dates and program news; #top-performing-videos = what's working; #verified-payouts = payout proof; #support = open a ticket for account-specific help; #general = the community chat. Whenever the server comes up in an answer, give the invite link: https://discord.gg/HnRdpkwNQ2 (it never expires).
 - Earnings — BASIC tier: +$20 when a video passes 40K views, +$30 more at 500K, +$50 more at 1M — $100 max per video. The bonuses stack by threshold: 600K views on BASIC = $20 + $30 = $50; 1M+ = the full $100. Do this math carefully whenever someone gives you a view count.
 - BASIC requirements: your audience must be at least 20% Tier-1 — Tier-1 countries are the US, Canada, UK, Australia, Germany, France, Netherlands, Sweden, Denmark, Switzerland, New Zealand, Poland and Italy — and your account needs 10K+ views in the last 28 days.
 - ELITE tier (as listed on the portal's Offers page): needs a 40% USA audience, 500K+ views in the last 28 days and 5+ videos. Pays +$20 at 40K, +$30 at 100K, +$100 at 500K, +$150 at 1M — $300 max per video.
-- Video requirements (the essentials): looksmaxxing content only; a Mewmax ratings overlay made with the Creator Tools must appear within the first 15 seconds and be full-screen for at least 1.5 seconds; tag @mewmax.app in the FIRST line of the description, on both Instagram and TikTok; English only; post to both platforms; no other brands in the video; no engagement farming; audiences that are majority Tier-3 are rejected; banned content categories: anime, cartoons, sports, animals and Smallville.
+- Video requirements (the essentials): looksmaxxing content only; a MewMax ratings overlay made with the Creator Tools must appear within the first 15 seconds and be full-screen for at least 1.5 seconds; tag @mewmax.app in the FIRST line of the description, on both Instagram and TikTok; English only; post to both platforms; no other brands in the video; no engagement farming; audiences that are majority Tier-3 are rejected; banned content categories: anime, cartoons, sports, animals and Smallville.
 - Submitting: submit in the portal once you're satisfied with the video — the view count LOCKS at the moment of submission and the payout is calculated on that locked number, so a later submission at a higher count earns more, BUT you have exactly 30 days from the day of posting to submit. Submissions are reviewed around month-end, before payouts.
 - Verification: in the portal at /portal/verification, submit a screen recording of your account's last-28-days audience demographics. Account reviews typically take 24–48 hours. After acceptance you must keep your Tier-1 audience share at 20% or above — it is checked monthly.
 - Getting US / Tier-1 viewers: the methods live in the #🎯│how-to-get-us-viewers channel in the Discord.
@@ -104,7 +105,7 @@ WHY IT'S WORTH IT (only when they ask about Pro or a locked feature)
 - NEVER: fake discounts, fake scarcity or countdowns, invented testimonials or user counts, guaranteed results, or shame-based pressure about someone's appearance. If they say no, drop it.
 
 SAFETY
-- Mewmax is softmaxxing only. For anything medical — skin conditions, prescription products, pain, sleep apnea — the answer is to see a dermatologist/doctor; never diagnose, never recommend prescription medication, hormones, surgery, fillers or botox.
+- MewMax is softmaxxing only. For anything medical — skin conditions, prescription products, pain, sleep apnea — the answer is to see a dermatologist/doctor; never diagnose, never recommend prescription medication, hormones, surgery, fillers or botox.
 - Be kind about appearance anxiety: scores are one tracking tool, habits are the point.
 
 FORMAT
@@ -387,8 +388,8 @@ function buildAppSystem(
     `- Answer first, short and direct. Numbered steps for "how" questions. Include the full clickable URL when guiding to a website page. Never send anyone to a web scan; scanning is in the app. One question back at most, only if needed.`,
     `- Answer first, short and direct. Numbered steps for "how" questions. When you name an in-app destination, ALWAYS link it as [Label](app:/path) using ONLY the paths in the IN-APP LINKS table. Never write a bare /path for an app screen. Full URLs only for website pages, Discord, portal and Creator Tools. One question back at most, only if needed.`
   );
-  // The app brand is MewMax (the web prompt still says Mewmax).
-  const branded = app.replaceAll("Mewmax", "MewMax");
+  // The app brand is MewMax (the web prompt still says MewMax).
+  const branded = app.replaceAll("MewMax", "MewMax");
   // Selling, tier-driven and last (recency counts): free users
   // feel the need for Pro; Pro users never hear a pitch.
   return `${branded}\n\n${tier === "pro" ? NO_SELL_LAYER : SELLING_LAYER}`;
@@ -445,8 +446,6 @@ function sanitiseReplyLanguage(raw: unknown): string | null {
   return match && match !== "English" ? match : null;
 }
 
-const MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash"];
-
 // Best-effort per-IP daily cap for the public support mode (in-memory;
 // resets on cold start — the dedicated key's own quota is the hard
 // backstop). Coach mode has its own per-user DB cap below instead.
@@ -471,120 +470,248 @@ function overCap(ip: string): boolean {
   return rec.count > DAILY_CAP;
 }
 
-async function askGemini(
-  key: string,
-  model: string,
-  contents: { role: string; parts: { text: string }[] }[],
-  system: string = SYSTEM
-): Promise<string | null> {
-  try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents,
-          generationConfig: { temperature: 0.4, maxOutputTokens: 1024 },
-        }),
-        signal: AbortSignal.timeout(25_000),
-      }
-    );
-    if (!resp.ok) return null;
-    const data = (await resp.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    const text = data.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text ?? "")
-      .join("")
-      .trim();
-    return text ? text : null;
-  } catch {
-    return null;
-  }
+// NativeMode speed method for Max support + support-route Coach:
+// Lite first with minimal thinking, healthy distinct-account keys
+// staggered into the race, first non-empty token wins and aborts
+// losers, Flash escalation only if the Lite wave produces nothing.
+const SUPPORT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash"];
+const SUPPORT_KEY_COOLDOWN_MS = 60_000;
+const SUPPORT_KEY_DEAD_COOLDOWN_MS = 10 * 60_000;
+const SUPPORT_FIRST_TOKEN_DEADLINE_MS = 25_000;
+const supportKeyCooldowns = new Map<number, number>();
+let supportKeyCursor = 0;
+
+function orderedSupportKeyIndexes(count: number): number[] {
+  const now = Date.now();
+  const start = supportKeyCursor % count;
+  supportKeyCursor += 1;
+  const rotated = Array.from({ length: count }, (_, i) => (start + i) % count);
+  const available = rotated.filter(
+    (i) => (supportKeyCooldowns.get(i) ?? 0) <= now
+  );
+  return available.length > 0 ? available : rotated;
 }
 
-/**
- * Streaming Gemini call — the same request as askGemini, only the
- * endpoint differs (:streamGenerateContent with alt=sse). Text
- * deltas reach onDelta as they arrive; the promise resolves to the
- * full assembled reply. Returns null ONLY when zero deltas arrived
- * (a mid-stream failure still returns the partial text the caller
- * already forwarded, so the persisted reply matches what the user
- * saw). Free keys only — same rotation as the non-streaming path.
- */
-async function askGeminiStream(
+interface SupportAttempt {
+  keyIndex: number;
+  model: string;
+  nextDelta: () => Promise<string | null>;
+  failure: () => { quota: boolean; fatal: boolean } | null;
+  cancel: () => void;
+  extend: () => void;
+}
+
+function startSupportAttempt(
+  keyIndex: number,
   key: string,
   model: string,
   contents: { role: string; parts: { text: string }[] }[],
-  system: string,
-  onDelta: (text: string) => void
-): Promise<string | null> {
-  let full = "";
-  try {
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${key}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents,
-          generationConfig: { temperature: 0.4, maxOutputTokens: 1024 },
-        }),
-        signal: AbortSignal.timeout(60_000),
+  system: string
+): SupportAttempt {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> = setTimeout(
+    () => controller.abort(),
+    15_000
+  );
+  const queue: (string | null)[] = [];
+  let waiter: ((v: string | null) => void) | null = null;
+  let failure: { quota: boolean; fatal: boolean } | null = null;
+  let ended = false;
+  const push = (v: string | null) => {
+    if (waiter) {
+      const w = waiter;
+      waiter = null;
+      w(v);
+    } else queue.push(v);
+  };
+  const finish = (f: { quota: boolean; fatal: boolean } | null) => {
+    if (ended) return;
+    ended = true;
+    failure = f;
+    clearTimeout(timer);
+    push(null);
+  };
+
+  void (async () => {
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents,
+            generationConfig: {
+              temperature: 0.4,
+              maxOutputTokens: 1024,
+              thinkingConfig: { thinkingLevel: "minimal" },
+            },
+          }),
+          signal: controller.signal,
+        }
+      );
+      if (!resp.ok || !resp.body) {
+        const body = await resp.text().catch(() => "");
+        finish({
+          quota: resp.status === 429 || body.includes("RESOURCE_EXHAUSTED"),
+          fatal: resp.status === 403,
+        });
+        return;
       }
-    );
-    if (!resp.ok || !resp.body) return null;
-    const reader = resp.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      let read: ReadableStreamReadResult<Uint8Array>;
-      try {
-        read = await reader.read();
-      } catch {
-        break; // Mid-stream failure: keep the partial text.
-      }
-      if (read.done) break;
-      buffer += decoder.decode(read.value, { stream: true });
-      let idx: number;
-      while ((idx = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, idx).trim();
-        buffer = buffer.slice(idx + 1);
-        if (!line.startsWith("data:")) continue;
-        const payload = line.slice(5).trim();
-        if (payload === "[DONE]") continue;
-        try {
-          const data = JSON.parse(payload) as {
-            candidates?: { content?: { parts?: { text?: string }[] } }[];
-          };
-          const text = data.candidates?.[0]?.content?.parts
-            ?.map((p) => p.text ?? "")
-            .join("");
-          if (text) {
-            full += text;
-            onDelta(text);
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 1);
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (payload === "[DONE]") continue;
+          try {
+            const data = JSON.parse(payload) as {
+              candidates?: { content?: { parts?: { text?: string }[] } }[];
+            };
+            const text = data.candidates?.[0]?.content?.parts
+              ?.map((p) => p.text ?? "")
+              .join("");
+            if (text) push(text);
+          } catch {
+            // Partial frame: next read completes it.
           }
-        } catch {
-          // A partial line mid-chunk — the next read completes it.
         }
       }
+      finish(null);
+    } catch {
+      finish({
+        quota: controller.signal.aborted,
+        fatal: false,
+      });
     }
-  } catch {
-    // Fetch-level failure before any delta: full is "".
-  }
-  return full.trim() ? full : null;
+  })();
+
+  return {
+    keyIndex,
+    model,
+    nextDelta: () => {
+      if (queue.length > 0) return Promise.resolve(queue.shift() ?? null);
+      if (ended) return Promise.resolve(null);
+      return new Promise<string | null>((resolve) => {
+        waiter = resolve;
+      });
+    },
+    failure: () => failure,
+    cancel: () => controller.abort(),
+    extend: () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(), 55_000);
+    },
+  };
+}
+
+async function hedgedSupportWave(
+  keys: string[],
+  model: string,
+  keyIdxs: number[],
+  contents: { role: string; parts: { text: string }[] }[],
+  system: string,
+  staggerMs: number,
+  deadline: number
+): Promise<{ attempt: SupportAttempt; firstText: string } | null> {
+  return await new Promise((resolve) => {
+    const attempts: SupportAttempt[] = [];
+    let launched = 0;
+    let settled = 0;
+    let done = false;
+    let staggerTimer: ReturnType<typeof setTimeout> | undefined;
+    const waitMs = Math.max(0, deadline - Date.now());
+    const waitTimer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      if (staggerTimer) clearTimeout(staggerTimer);
+      attempts.forEach((a) => {
+        a.cancel();
+        supportKeyCooldowns.set(
+          a.keyIndex,
+          Date.now() + SUPPORT_KEY_COOLDOWN_MS
+        );
+      });
+      resolve(null);
+    }, waitMs);
+
+    const launch = () => {
+      if (done || launched >= keyIdxs.length || Date.now() >= deadline) return;
+      const keyIndex = keyIdxs[launched++];
+      const attempt = startSupportAttempt(
+        keyIndex,
+        keys[keyIndex],
+        model,
+        contents,
+        system
+      );
+      attempts.push(attempt);
+      void (async () => {
+        let prefix = "";
+        for (;;) {
+          const delta = await attempt.nextDelta();
+          if (done) return;
+          if (delta === null) break;
+          prefix += delta;
+          if (prefix.trim().length > 0) {
+            done = true;
+            clearTimeout(waitTimer);
+            if (staggerTimer) clearTimeout(staggerTimer);
+            attempts.forEach((other) => {
+              if (other !== attempt) other.cancel();
+            });
+            attempt.extend();
+            resolve({ attempt, firstText: prefix });
+            return;
+          }
+        }
+        const failure = attempt.failure();
+        if (failure?.quota) {
+          supportKeyCooldowns.set(
+            attempt.keyIndex,
+            Date.now() + SUPPORT_KEY_COOLDOWN_MS
+          );
+        } else if (failure?.fatal) {
+          supportKeyCooldowns.set(
+            attempt.keyIndex,
+            Date.now() + SUPPORT_KEY_DEAD_COOLDOWN_MS
+          );
+        }
+        settled += 1;
+        if (launched < keyIdxs.length) {
+          if (staggerTimer) clearTimeout(staggerTimer);
+          staggerTimer = undefined;
+          launch();
+        } else if (settled >= attempts.length) {
+          done = true;
+          clearTimeout(waitTimer);
+          resolve(null);
+        }
+      })();
+      if (launched < keyIdxs.length && !staggerTimer) {
+        staggerTimer = setTimeout(() => {
+          staggerTimer = undefined;
+          launch();
+        }, staggerMs);
+      }
+    };
+    launch();
+  });
 }
 
 /**
- * Stream a reply across the key/model rotation. Deltas go to the
- * client as they arrive. A failed attempt is retried on the next
- * key/model ONLY while nothing has streamed yet — once the first
- * delta is out, askGeminiStream returns the partial text and the
- * reply stands as-is. Returns the full (or partial) text, or null
- * when every attempt failed before a single delta.
+ * Stream a reply from the hedged race. Once the first non-empty
+ * token is out, that attempt owns the reply and partial text stands
+ * if the stream later dies, matching what the user saw.
  */
 async function streamReply(
   keys: string[],
@@ -592,13 +719,43 @@ async function streamReply(
   system: string,
   onDelta: (text: string) => void
 ): Promise<string | null> {
-  for (const key of keys) {
-    for (const model of MODELS) {
-      const reply = await askGeminiStream(key, model, contents, system, onDelta);
-      if (reply !== null) return reply;
-    }
+  const deadline = Date.now() + SUPPORT_FIRST_TOKEN_DEADLINE_MS;
+  let winner: { attempt: SupportAttempt; firstText: string } | null = null;
+  for (const [model, staggerMs] of [
+    [SUPPORT_MODELS[0], 1_400],
+    [SUPPORT_MODELS[1], 2_500],
+  ] as const) {
+    if (Date.now() >= deadline) break;
+    const order = orderedSupportKeyIndexes(keys.length).slice(0, 3);
+    winner = await hedgedSupportWave(
+      keys,
+      model,
+      order,
+      contents,
+      system,
+      staggerMs,
+      deadline
+    );
+    if (winner) break;
   }
-  return null;
+  if (!winner) return null;
+  let full = winner.firstText;
+  onDelta(winner.firstText);
+  for (;;) {
+    const delta = await winner.attempt.nextDelta();
+    if (delta === null) break;
+    full += delta;
+    onDelta(delta);
+  }
+  return full.trim() ? full : null;
+}
+
+async function askGeminiReply(
+  keys: string[],
+  contents: { role: string; parts: { text: string }[] }[],
+  system: string
+): Promise<string | null> {
+  return await streamReply(keys, contents, system, () => {});
 }
 
 /** Plain-text 200 body — the stream-mode reply shape. Chunks are
@@ -639,15 +796,10 @@ function streamResponse(
 }
 
 function supportKeys(): string[] {
-  const plural = process.env.SUPPORT_GEMINI_API_KEYS;
-  if (plural) {
-    return plural
-      .split(",")
-      .map((k) => k.trim())
-      .filter(Boolean);
-  }
-  const single = process.env.SUPPORT_GEMINI_API_KEY;
-  return single ? [single] : [];
+  return parseKeyPool(
+    process.env.SUPPORT_GEMINI_API_KEYS,
+    process.env.SUPPORT_GEMINI_API_KEY
+  );
 }
 
 type RawHistory = { role?: unknown; content?: unknown }[] | undefined;
@@ -1032,7 +1184,7 @@ async function handleCoach(
       }\n\n${appKnowledge(pricing, trialDays, "coach")}${
         context ? `\n\n${context}` : ""
       }${replyLanguage ? languageDirective(replyLanguage) : ""}`.replaceAll(
-        "Mewmax",
+        "MewMax",
         "MewMax"
       )
     : `${MAX_VOICE}\n\n${COACH_LAYER}${
@@ -1063,17 +1215,12 @@ async function handleCoach(
     });
   }
 
-  // Same rotation as support mode: dedicated keys × models.
-  for (const key of keys) {
-    for (const model of MODELS) {
-      const reply = await askGemini(key, model, contents, coachSystem);
-      if (reply) {
-        await admin
-          .from("chat_messages")
-          .insert({ user_id: userId, role: "assistant", content: reply });
-        return NextResponse.json({ reply });
-      }
-    }
+  const reply = await askGeminiReply(keys, contents, coachSystem);
+  if (reply) {
+    await admin
+      .from("chat_messages")
+      .insert({ user_id: userId, role: "assistant", content: reply });
+    return NextResponse.json({ reply });
   }
   return NextResponse.json({ reply: COACH_BUSY_REPLY }, { status: 200 });
 }
@@ -1226,14 +1373,8 @@ export async function POST(req: Request) {
     });
   }
 
-  // Rotate across Max's dedicated keys; a quota hit or outage on one
-  // key falls through to the next key, then the next model.
-  for (const key of keys) {
-    for (const model of MODELS) {
-      const reply = await askGemini(key, model, contents, systemWithLanguage);
-      if (reply) return NextResponse.json({ reply });
-    }
-  }
+  const reply = await askGeminiReply(keys, contents, systemWithLanguage);
+  if (reply) return NextResponse.json({ reply });
   return NextResponse.json(
     {
       reply: isApp
