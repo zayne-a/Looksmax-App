@@ -142,8 +142,22 @@ export const maxDuration = 60;
 // hung past 30s while 3.6 answered in ~15s, so 3.8 is escalation
 // only). NO Lite fallback — Lite-vs-Flash is a model lottery (TikTok
 // 7.11 Lite vs 5.82 Flash) and a Lite score is not a real score.
-const FLASH_LEAD = "gemini-3.6-flash";
-const FLASH_ALT = "gemini-3.8-flash";
+// 2026-12-14 live probe: gemini-3.6-flash hung past 25s on 16/17
+// keys and gemini-3.8-flash returned 503 high-demand, while
+// gemini-3-flash-preview answered the same vision prompt in 6-9s
+// on 4/4 keys. Preview Flash therefore leads; 3.6/3.8 remain in
+// the hedged ladder. Still Flash only, never Lite.
+const FLASH_LEAD = "gemini-3-flash-preview";
+const FLASH_ALT = "gemini-3.6-flash";
+const FLASH_ALT2 = "gemini-3.8-flash";
+
+/** Thinking level per model: minimal is supported by 3-flash-preview
+ *  and 3.6, but 3.7/3.8 reject it with HTTP 400 (probed live
+ *  2026-12-14), so they get "low". Default thinking is the hang
+ *  NativeMode diagnosed; never leave it unset on a scoring call. */
+function thinkingLevelFor(model: string): "minimal" | "low" {
+  return model === FLASH_ALT2 ? "low" : "minimal";
+}
 
 // Hard timeout per Gemini attempt; overall deadline for the route.
 // Attempts are 25s: vision calls through this egress path usually
@@ -161,7 +175,7 @@ const MAX_FLASH_KEYS = 8;
 // distinct-account Flash key joins after 6s, then Flash escalation
 // and another lead key stagger in. First quality-gated result wins
 // and aborts losers. No Lite attempt can ever produce this score.
-const HEDGE_STAGGER_MS = 6_000;
+const HEDGE_STAGGER_MS = 3_000;
 const KEY_COOLDOWN_MS = 60_000;
 // v6 speed pass: a 403 is a dead/revoked key — rest it far longer
 // than a quota cooldown so later requests stop wasting attempts
@@ -573,6 +587,7 @@ async function callGemini(
       generationConfig: {
         responseMimeType: "application/json",
         temperature: SCORING_TEMPERATURE,
+        thinkingConfig: { thinkingLevel: thinkingLevelFor(model) },
         // 10 scored items in pro mode (6 criteria + 4 regions),
         // 6 in free mode; reasons capped under 10 words (v6).
         maxOutputTokens: includeRegions ? 1200 : 800,
@@ -653,7 +668,10 @@ function parseScoring(
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
-  const obj = parsed as Record<string, unknown>;
+  // Some Flash builds wrap the object in a one-element array.
+  const unwrapped = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (typeof unwrapped !== "object" || unwrapped === null) return null;
+  const obj = unwrapped as Record<string, unknown>;
   const criteria = {} as Criteria;
   let valid = 0;
   for (const name of CRITERIA) {
@@ -1064,7 +1082,8 @@ async function tryAttempt(
       userText,
       timeoutMs,
       sidePhoto,
-      includeRegions
+      includeRegions,
+      raceSignal
     );
     const body = await res.text();
     if (!res.ok) {
@@ -1298,7 +1317,7 @@ export async function POST(req: NextRequest) {
     FLASH_LEAD,
     FLASH_ALT,
     FLASH_LEAD,
-    FLASH_ALT,
+    FLASH_ALT2,
     FLASH_LEAD,
     FLASH_ALT,
     FLASH_LEAD,
