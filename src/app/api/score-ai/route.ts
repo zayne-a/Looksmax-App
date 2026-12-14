@@ -175,7 +175,7 @@ const MAX_FLASH_KEYS = 8;
 // distinct-account Flash key joins after 6s, then Flash escalation
 // and another lead key stagger in. First quality-gated result wins
 // and aborts losers. No Lite attempt can ever produce this score.
-const HEDGE_STAGGER_MS = 5_000;
+const HEDGE_STAGGER_MS = 12_000;
 const KEY_COOLDOWN_MS = 60_000;
 // v6 speed pass: a 403 is a dead/revoked key — rest it far longer
 // than a quota cooldown so later requests stop wasting attempts
@@ -1323,16 +1323,10 @@ export async function POST(req: NextRequest) {
   // answered front+side vision in 2.8-10.5s. Automation owns the
   // structure base and AI movement is capped, so reliability
   // wins: Lite leads, full Flash escalates if Lite fails.
-  const modelOrder = [
-    FLASH_LEAD,
-    FLASH_LEAD,
-    FLASH_LEAD,
-    FLASH_ALT,
-    FLASH_LEAD,
-    FLASH_ALT2,
-    FLASH_LEAD,
-    FLASH_ALT,
-  ];
+  // One model only in the race. Racing different models made
+  // the winner a lottery and repeated identical probes swung
+  // wildly. Distinct keys still rescue quota/dead-key failures.
+  const modelOrder = Array.from({ length: MAX_FLASH_KEYS }, () => FLASH_LEAD);
   const race = await hedgedAttempts(
     flashKeys.map((ki, i) => ({
       keyIndex: ki,
