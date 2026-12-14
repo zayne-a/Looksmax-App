@@ -134,6 +134,7 @@ import {
   harmonyFixedOf,
   misfitFromMetrics,
 } from "../../../lib/psl";
+import { hedgedAttempts, parseKeyPool } from "../../../lib/gemini-hedge";
 
 export const maxDuration = 60;
 
@@ -156,6 +157,11 @@ const FLASH_ALT = "gemini-3.8-flash";
 const ATTEMPT_TIMEOUT_MS = 25_000;
 const OVERALL_DEADLINE_MS = 55_000;
 const MAX_FLASH_KEYS = 8;
+// NativeMode speed method, adapted for vision: a second healthy
+// distinct-account Flash key joins after 6s, then Flash escalation
+// and another lead key stagger in. First quality-gated result wins
+// and aborts losers. No Lite attempt can ever produce this score.
+const HEDGE_STAGGER_MS = 6_000;
 const KEY_COOLDOWN_MS = 60_000;
 // v6 speed pass: a 403 is a dead/revoked key — rest it far longer
 // than a quota cooldown so later requests stop wasting attempts
@@ -257,13 +263,7 @@ const keyCooldowns = new Map<number, number>();
 let keyCursor = 0;
 
 function getApiKeys(): string[] {
-  const pool = (process.env.GEMINI_API_KEYS ?? "")
-    .split(",")
-    .map((k) => k.trim())
-    .filter((k) => k.length > 0);
-  if (pool.length > 0) return pool;
-  const single = process.env.GEMINI_API_KEY?.trim();
-  return single ? [single] : [];
+  return parseKeyPool(process.env.GEMINI_API_KEYS, process.env.GEMINI_API_KEY);
 }
 
 function isKeyCoolingDown(index: number, now: number): boolean {
@@ -549,7 +549,8 @@ async function callGemini(
   userText: string,
   timeoutMs: number,
   sidePhoto?: { base64: string; mimeType: string } | null,
-  includeRegions = true
+  includeRegions = true,
+  raceSignal?: AbortSignal
 ): Promise<Response> {
   // Key is passed as a query param per the Gemini API contract; it is never logged.
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -563,7 +564,9 @@ async function callGemini(
   return fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: raceSignal
+      ? AbortSignal.any([raceSignal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents: [{ role: "user", parts }],
@@ -990,6 +993,34 @@ function anchorPotential(potential: Potential, blendedPsl: number | null): Poten
     : { value: clampPotential(value, null), reason, currentEstimate, headroom };
 }
 
+/** NativeMode quality gate for scoring: a fast but partial reply must
+ *  not beat a complete Flash reply still in flight. Core soft-slice
+ *  criteria must be numeric; hair/photoQuality may be honestly null
+ *  only with a reason. Pro regions need at least three numeric reads. */
+function passesScoringQualityGate(
+  parsed: NonNullable<ReturnType<typeof parseScoring>>,
+  includeRegions: boolean
+): boolean {
+  const core = [
+    parsed.criteria.boneStructure,
+    parsed.criteria.facialLeanness,
+    parsed.criteria.skinQuality,
+    parsed.criteria.eyeArea,
+  ];
+  if (core.some((entry) => entry.score === null)) return false;
+  for (const entry of [parsed.criteria.hairFraming, parsed.criteria.photoQuality]) {
+    if (entry.score === null && entry.reason.trim().length === 0) return false;
+  }
+  if (includeRegions) {
+    if (!parsed.regions) return false;
+    const numericRegions = Object.values(parsed.regions).filter(
+      (entry) => entry.score !== null
+    ).length;
+    if (numericRegions < 3) return false;
+  }
+  return true;
+}
+
 type Attempt =
   | {
       ok: true;
@@ -1021,7 +1052,8 @@ async function tryAttempt(
   userText: string,
   includeRegions: boolean,
   timeoutMs: number,
-  sidePhoto?: { base64: string; mimeType: string } | null
+  sidePhoto?: { base64: string; mimeType: string } | null,
+  raceSignal?: AbortSignal
 ): Promise<Attempt> {
   try {
     const res = await callGemini(
@@ -1067,13 +1099,13 @@ async function tryAttempt(
       };
     }
     const parsed = parseScoring(text, includeRegions);
-    if (parsed === null) {
+    if (parsed === null || !passesScoringQualityGate(parsed, includeRegions)) {
       return {
         ok: false,
         quota: false,
         fatal: false,
         timedOut: false,
-        error: "unparseable criteria",
+        error: parsed === null ? "unparseable criteria" : "incomplete criteria",
       };
     }
     return {
@@ -1085,6 +1117,15 @@ async function tryAttempt(
       rawMean: parsed.rawMean,
     };
   } catch (err) {
+    if (raceSignal?.aborted) {
+      return {
+        ok: false,
+        quota: false,
+        fatal: false,
+        timedOut: false,
+        error: "aborted",
+      };
+    }
     if (isTimeoutError(err)) {
       return {
         ok: false,
@@ -1244,78 +1285,99 @@ export async function POST(req: NextRequest) {
   const now = Date.now();
   const keyOrder = orderedKeyIndexes(keys.length, now);
 
-  // FLASH ONLY: up to MAX_FLASH_KEYS keys × (3.6 → 3.8). A quota
-  // error (429) or permission error (403) on a key abandons that key
-  // for the whole request — both are key-level — but the ladder keeps
-  // going to the next key: keys live on different projects, so one
-  // project's blown bucket must not stop the ladder. A model that
-  // times out twice in a row is skipped for the rest of the request.
-  // Nothing starts past the deadline. There is NO Lite fallback: a
-  // Lite score is not a real score, and a failed Flash ladder fails
-  // LOUD (503 ai_unavailable) so the client shows a visible failure
-  // with retry instead of a disguised fallback.
-  let lastError = "no attempt made";
-  let sawFlashQuota = false;
-  const modelTimeouts = new Map<string, number>();
-  const skippedModels = new Set<string>();
+  // FLASH ONLY, NativeMode-style hedged race. Attempt order is
+  // lead key, lead key, escalation key, lead key, then the remaining
+  // healthy keys alternating lead/escalation. A new attempt joins
+  // every 6s while earlier Flash calls are still running; fast
+  // quota/dead-key/quality failures launch the next immediately.
+  // First complete Flash result wins and aborts losers. There is NO
+  // Lite fallback and a failed race fails LOUD (503 ai_unavailable).
   const flashKeys = keyOrder.slice(0, MAX_FLASH_KEYS);
-  for (const ki of flashKeys) {
-    const models = [FLASH_LEAD, FLASH_ALT].filter(
-      (m) => !skippedModels.has(m)
-    );
-    for (const model of models) {
-      const remaining = deadline - Date.now();
-      if (remaining < 1_000) {
-        return NextResponse.json(
-          { ok: false, error: "ai_unavailable", detail: "deadline reached" },
-          { status: 503 }
+  const modelOrder = [
+    FLASH_LEAD,
+    FLASH_LEAD,
+    FLASH_ALT,
+    FLASH_LEAD,
+    FLASH_ALT,
+    FLASH_LEAD,
+    FLASH_ALT,
+    FLASH_LEAD,
+  ];
+  const race = await hedgedAttempts(
+    flashKeys.map((ki, i) => ({
+      keyIndex: ki,
+      model: modelOrder[i] ?? FLASH_LEAD,
+      run: async (signal: AbortSignal) => {
+        const remaining = deadline - Date.now();
+        if (remaining < 1_000) {
+          return {
+            ok: false as const,
+            quota: false,
+            fatal: false,
+            timedOut: true,
+            error: "deadline reached",
+          };
+        }
+        const attempt = await tryAttempt(
+          modelOrder[i] ?? FLASH_LEAD,
+          keys[ki],
+          photo,
+          mimeType,
+          userText,
+          includeRegions,
+          Math.min(ATTEMPT_TIMEOUT_MS, remaining),
+          sidePhoto,
+          signal
         );
-      }
-      const attempt = await tryAttempt(
-        model,
-        keys[ki],
-        photo,
-        mimeType,
-        userText,
-        includeRegions,
-        Math.min(ATTEMPT_TIMEOUT_MS, remaining),
-        sidePhoto
-      );
-      if (attempt.ok) {
-        const hybrid = assembleHybrid(geometry, attempt.criteria);
-        const gPart = gPartOf(geometry);
-        const aPart = aPartOf(attempt.criteria, attempt.regions);
-        return successResponse(
-          attempt.model,
-          attempt.criteria,
-          attempt.regions,
-          anchorPotential(attempt.potential, hybrid.blendedPsl),
-          hybrid,
-          gPart,
-          aPart,
-          attempt.rawMean,
-          sidePhoto !== null,
-          Date.now() - startedAt
-        );
-      }
-      lastError = attempt.error;
-      if (attempt.timedOut) {
-        const n = (modelTimeouts.get(model) ?? 0) + 1;
-        modelTimeouts.set(model, n);
-        if (n >= 2) skippedModels.add(model);
-      }
-      if (attempt.quota) {
-        sawFlashQuota = true;
-        keyCooldowns.set(ki, Date.now() + KEY_COOLDOWN_MS);
-        break; // key-level failure — next key.
-      }
-      if (attempt.fatal) {
-        keyCooldowns.set(ki, Date.now() + KEY_DEAD_COOLDOWN_MS);
-        break; // key-level failure — next key.
-      }
+        return attempt.ok
+          ? { ok: true as const, value: attempt }
+          : {
+              ok: false as const,
+              quota: attempt.quota,
+              fatal: attempt.fatal,
+              timedOut: attempt.timedOut,
+              error: attempt.error,
+            };
+      },
+    })),
+    {
+      staggerMs: HEDGE_STAGGER_MS,
+      deadline,
+      onFailure: (attempt, failure) => {
+        if (failure.quota) {
+          keyCooldowns.set(attempt.keyIndex, Date.now() + KEY_COOLDOWN_MS);
+        } else if (failure.fatal) {
+          keyCooldowns.set(
+            attempt.keyIndex,
+            Date.now() + KEY_DEAD_COOLDOWN_MS
+          );
+        }
+      },
     }
+  );
+
+  if (race.winner) {
+    const attempt = race.winner.value;
+    const hybrid = assembleHybrid(geometry, attempt.criteria);
+    const gPart = gPartOf(geometry);
+    const aPart = aPartOf(attempt.criteria, attempt.regions);
+    return successResponse(
+      attempt.model,
+      attempt.criteria,
+      attempt.regions,
+      anchorPotential(attempt.potential, hybrid.blendedPsl),
+      hybrid,
+      gPart,
+      aPart,
+      attempt.rawMean,
+      sidePhoto !== null,
+      Date.now() - startedAt
+    );
   }
 
+  const sawFlashQuota = race.failures.some(({ failure }) => failure.quota);
+  const lastError =
+    race.failures.at(-1)?.failure.error ?? "deadline reached";
   return NextResponse.json(
     {
       ok: false,
