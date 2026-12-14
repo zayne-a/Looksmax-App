@@ -135,6 +135,7 @@ import {
   misfitFromMetrics,
 } from "../../../lib/psl";
 import { hedgedAttempts, parseKeyPool } from "../../../lib/gemini-hedge";
+import { calibrateLiteEntries } from "../../../lib/score-calibration";
 
 export const maxDuration = 60;
 
@@ -195,7 +196,7 @@ const RECENTER_SHIFT = 0;
 
 // Sanity bound on the AI's Potential headroom: no face realistically
 // gains more than 2.0 PSL from looksmaxxing.
-const HEADROOM_MAX = 2.0;
+const HEADROOM_MAX = 1.5;
 
 // Scoring temperature: 0 (greedy decoding). Proven 2026-11-15: temp 0
 // tightens repeats (TikTok Δ0.16 across two Flash runs at 0, vs Δ0.61
@@ -403,12 +404,12 @@ type Potential = {
 // harmony + soft criteria, side photo when provided, geometry as
 // ONE signal. Returned in every success response so a score's prompt
 // is provable from the response itself.
-const PROMPT_VERSION = 6;
+const PROMPT_VERSION = 7;
 
 const SYSTEM_PROMPT = [
   "You are the final PSL judge for MewMax. You hold the ranking criteria and you match this face against them.",
   "Score the FACE, not the photograph. Judge the underlying face — two photos of the same face must receive the same scores. Ignore lighting, image quality, digital smoothing or filters, background, clothing, and the person's momentary expression.",
-  "Use the FULL 0-100 scale. 50 is average. Most faces you will ever see score 40-65 on any criterion. 70 means clearly above average — a real strength. 80 means striking — immediately noticeable, rarer than 1 in 20. 90 means elite — near-flawless, rarer than 1 in 100. 95+ means the best you have ever seen. Score against the whole population, not against other good-looking faces: a merely handsome face scores 65-75, not 85+. If you score every good face 90, your scores say nothing — spread them.",
+  "Use the FULL 0-100 scale STRICTLY. 50 is average. Most faces score 40-60 on any criterion. 65 means a clear strength. 75 means striking, rarer than 1 in 20. 85 means elite, rarer than 1 in 100. 90+ means near-flawless and almost never correct. Score against the whole population, not other good-looking faces: a merely handsome face scores 55-68, not 80+. Weak traits score below 45. Every point is earned; do not flatter, do not round up, and do not give 80+ unless the trait is immediately striking.",
   "If a criterion cannot be judged (for example hair not visible), return null for its score and say why in the reason. NEVER invent detail you cannot see.",
   "Keep each reason under 10 words.",
 ].join(" ");
@@ -487,8 +488,8 @@ function buildUserText(
         : "";
   const boneCriterion =
     gender === "female"
-      ? "1. boneStructure — the bone you can see: cheekbone prominence, jaw definition, chin shape and projection, brow shape. From the side photo (when provided): jaw and chin projection, forehead slope.\n   90+ = sharp, well-defined bone on every read — prominent cheekbones, defined jaw, projected chin — genuinely rare. 70 = clearly strong bone for a woman. 50 = average bone, nothing stands out. 30 = weak or recessed bone throughout. Below 30 = very weak bone."
-      : "1. boneStructure — the bone you can see: jaw width and definition, cheekbone prominence, brow and chin projection. From the side photo (when provided): jaw and chin projection, forehead slope.\n   90+ = sharp, wide, projected bone on every read — genuinely rare. 70 = clearly strong bone. 50 = average bone, nothing stands out. 30 = weak or recessed bone throughout. Below 30 = very weak bone.";
+      ? "1. boneStructure — the bone you can see: cheekbone prominence, jaw definition, chin shape and projection, brow shape. From the side photo (when provided): jaw and chin projection, forehead slope.\n   85+ = sharp, well-defined bone on every read — prominent cheekbones, defined jaw, projected chin — genuinely rare. 65 = clearly strong bone for a woman. 50 = average bone, nothing stands out. 35 = weak or recessed bone throughout. Below 35 = very weak bone."
+      : "1. boneStructure — the bone you can see: jaw width and definition, cheekbone prominence, brow and chin projection. From the side photo (when provided): jaw and chin projection, forehead slope.\n   85+ = sharp, wide, projected bone on every read — genuinely rare. 65 = clearly strong bone. 50 = average bone, nothing stands out. 35 = weak or recessed bone throughout. Below 35 = very weak bone.";
   const lines: string[] = [
     "You judge ONE face. Measured bone and harmony are already scored by the system; you score ONLY the visible soft part below — leanness, skin, eyes, hair — plus the visible-bone read. Your scores move the final within a capped slice; the face earns its number from what you see and what the measurements show." +
       sexLine,
@@ -501,16 +502,16 @@ function buildUserText(
     boneCriterion,
     "",
     "2. facialLeanness — how much fat the face carries and how it hides the bone: jawline sharpness, cheek hollowing versus fullness, neck definition, submental fullness, overall facial fat. From the side photo (when provided): neck definition, the submental area, the jawline under the ear.",
-    "   90+ = razor jawline, hollow cheeks, defined neck — very lean. 70 = lean, jawline sharp, cheeks defined. 50 = average fullness, jawline visible but soft. 30 = jawline buried, cheeks full, neck undefined — clearly carrying facial fat. Below 30 = heavy facial fat, bone hidden.",
+    "   85+ = razor jawline, hollow cheeks, defined neck — very lean and rare. 65 = lean, jawline sharp, cheeks defined. 50 = average fullness, jawline visible but soft. 35 = jawline buried, cheeks full, neck undefined — clearly carrying facial fat. Below 35 = heavy facial fat, bone hidden. Punish facial fat clearly; softness is not bone.",
     "",
     "3. skinQuality — skin clarity, texture, acne, redness, tone evenness. Discount digital smoothing or filters — score the skin you can actually see, not the filter.",
-    "   90+ = flawless skin, rare. 70 = clear, even skin. 50 = average skin, minor flaws. 30 = visible acne, redness, or uneven tone throughout.",
+    "   85+ = flawless skin, rare. 65 = clear, even skin. 50 = average skin, minor flaws. 35 = visible acne, redness, or uneven tone throughout.",
     "",
     "4. eyeArea — eyelids, under-eye, eye shape. Ignore shadows and lighting — score the eye area itself, not the light falling on it.",
-    "   90+ = striking eyes, rare. 70 = clearly good eyes. 50 = average eyes. 30 = heavy lids, dark under-eye, or weak eye shape.",
+    "   85+ = striking eyes, rare. 65 = clearly good eyes. 50 = average eyes. 35 = heavy lids, dark under-eye, or weak eye shape.",
     "",
     "5. hairFraming — hairline, hair fullness, how the hair frames the face. Judge the hair itself, not the styling or the light. If the photo shows no hair, return null.",
-    "   90+ = excellent framing, rare. 70 = clearly good framing. 50 = average. 30 = receding, thin, or badly framing hair.",
+    "   85+ = excellent framing, rare. 65 = clearly good framing. 50 = average. 35 = receding, thin, or badly framing hair.",
     "",
     "6. photoQuality — how well this photo serves scoring: lighting, angle, sharpness, framing. This is a confidence signal, not a face score. A low photoQuality means MORE nulls, not lower scores — a bad photo must never produce extreme face scores.",
   ];
@@ -534,7 +535,7 @@ function buildUserText(
       "9. lowerThird — jaw, chin, lips, lower-face balance and definition.",
       "10. upperThird — forehead proportion, hairline, temple width, brow line.",
       "",
-      "LAST — Potential, derived FROM YOUR SCORES + geometry, never re-judged from the photo: currentEstimate = current level 0–8 from the scores; headroom = realistic gain from fixing the fixable (0 when already high, max 2.0, larger only when strong bone pairs with weak soft scores); value = currentEstimate + headroom. Reason names the improvements making up the headroom and must match its size.",
+      "LAST — Potential, derived FROM YOUR SCORES + geometry, never re-judged from the photo: currentEstimate = current level 0–8 from the scores; headroom = realistic gain from fixing the fixable (0 when already high, max 1.5, larger only when strong bone pairs with weak soft scores); value = currentEstimate + headroom. Reason names the improvements making up the headroom and must match its size.",
       "",
       "PHOTOS: one front photo is attached. " + sideLine,
       "",
@@ -544,7 +545,7 @@ function buildUserText(
   } else {
     lines.push(
       "",
-      "LAST — Potential, derived FROM YOUR SCORES + geometry, never re-judged from the photo: currentEstimate = current level 0–8 from the scores; headroom = realistic gain from fixing the fixable (0 when already high, max 2.0, larger only when strong bone pairs with weak soft scores); value = currentEstimate + headroom. Reason names the improvements making up the headroom and must match its size.",
+      "LAST — Potential, derived FROM YOUR SCORES + geometry, never re-judged from the photo: currentEstimate = current level 0–8 from the scores; headroom = realistic gain from fixing the fixable (0 when already high, max 1.5, larger only when strong bone pairs with weak soft scores); value = currentEstimate + headroom. Reason names the improvements making up the headroom and must match its size.",
       "",
       "PHOTOS: one front photo is attached. " + sideLine,
       "",
@@ -1381,7 +1382,25 @@ export async function POST(req: NextRequest) {
   );
 
   if (race.winner) {
-    const attempt = race.winner.value;
+    const rawAttempt = race.winner.value;
+    // Strict Lite translation (prompt v7): Lite reads 15-25 points
+    // hotter than the Flash idiom the frozen calibration expects.
+    // Translate every face criterion and region through the same
+    // linear function before assembly and before returning them,
+    // so the native reassembly from these criteria matches the
+    // server exactly. Photo quality is confidence, never scored.
+    const attempt =
+      rawAttempt.model === FLASH_LEAD
+        ? {
+            ...rawAttempt,
+            criteria: calibrateLiteEntries(rawAttempt.criteria, [
+              "photoQuality",
+            ]),
+            regions: rawAttempt.regions
+              ? calibrateLiteEntries(rawAttempt.regions)
+              : null,
+          }
+        : rawAttempt;
     const hybrid = assembleHybrid(geometry, attempt.criteria);
     const gPart = gPartOf(geometry);
     const aPart = aPartOf(attempt.criteria, attempt.regions);
