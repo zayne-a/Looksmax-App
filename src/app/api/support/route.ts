@@ -5,6 +5,11 @@ import { getAppSettings } from "@/lib/settings";
 import type { FaceMeasurements } from "@/lib/types";
 import { MAX_VOICE, SUPPORT_VOICE, COACH_LAYER, languageDirective } from "@/lib/max-voice";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
+import {
+  formatMealSummary,
+  mealSummaryKey,
+  parseMealSummary,
+} from "@/lib/meal-foods";
 
 /**
  * /api/support — Max, one persona on web + native (Zayne, 2026-10-21;
@@ -735,7 +740,7 @@ async function buildCoachContext(
     planRes = await latestPlanQuery();
   }
 
-  const [scanRes, checkinRes, checkinCountRes, todayLogRes] =
+  const [scanRes, checkinRes, checkinCountRes, todayLogRes, recentLogsRes] =
     await Promise.all([
       admin
         .from("scans")
@@ -759,6 +764,15 @@ async function buildCoachContext(
         .eq("user_id", userId)
         .eq("day", todayStr)
         .limit(1),
+      // Recent days for the meal tracker's synced summaries — the
+      // Coach talks protein/kcal from real logged food. Ordered
+      // by the user's own day keys, not server UTC "today".
+      admin
+        .from("daily_logs")
+        .select("day, answers")
+        .eq("user_id", userId)
+        .order("day", { ascending: false })
+        .limit(7),
     ]);
 
   // Latest scan.
@@ -848,7 +862,9 @@ async function buildCoachContext(
   // Today's daily log.
   const todayLog = todayLogRes.data?.[0];
   if (todayLog) {
-    const answers = Object.keys(todayLog.answers ?? {}).length;
+    const answers = Object.keys(todayLog.answers ?? {}).filter(
+      (k) => !k.startsWith("meal_")
+    ).length;
     const habitsDone = Object.values(todayLog.habits ?? {}).filter(
       Boolean
     ).length;
@@ -858,6 +874,28 @@ async function buildCoachContext(
     );
   } else {
     lines.push("- Today's daily log: nothing logged yet today.");
+  }
+
+  // Logged meals (meal tracker): most recent 3 days with a real
+  // summary. Context only — Max voice and support mode unchanged
+  // (this block exists only in coach mode).
+  const mealLines = (recentLogsRes.data ?? [])
+    .map((l) => {
+      const summary = parseMealSummary(
+        ((l.answers ?? {}) as Record<string, unknown>)[mealSummaryKey(l.day)]
+      );
+      return summary && summary.meals >= 1
+        ? formatMealSummary({ ...summary, day: l.day })
+        : null;
+    })
+    .filter((line): line is string => line !== null)
+    .slice(0, 3);
+  if (mealLines.length > 0) {
+    lines.push("- Logged meals (real tracked food, newest first):");
+    for (const line of mealLines) lines.push(`  ${line}`);
+    lines.push(
+      "  A day with 1-2 meals tracked is a partial log, not a full day's intake — never call it under-eating, and never invent food that is not logged."
+    );
   }
 
   // Latest weekly check-in.
