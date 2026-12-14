@@ -80,7 +80,7 @@ check("validateMealItems repairs swapped bounds and clamps", () => {
   // Missing bounds collapse to the estimate — zero-width, not invented.
   assert.strictEqual(items[1].gramsLow, 118);
   assert.strictEqual(items[1].gramsHigh, 118);
-  assert.strictEqual(items[1].confidence, 0);
+  assert.strictEqual(items[1].confidence, null); // unstated = unknown, not 0
 });
 
 check("computeMeal totals are the deterministic sum of ranges", () => {
@@ -123,6 +123,28 @@ check("meal summary parse + format round-trip", () => {
   assert.strictEqual(parseMealSummary("not json"), null);
   assert.strictEqual(parseMealSummary({ meals: 1 }), null); // no kcal/protein
   assert.strictEqual(parseMealSummary(null), null);
+});
+
+check("hardening: overflow items counted dropped, negative summary rejected", () => {
+  const many = Array.from({ length: 25 }, () => ({
+    foodKey: "banana",
+    gramsEstimate: 100,
+  }));
+  const { items, dropped } = validateMealItems(many);
+  assert.strictEqual(items.length, 20);
+  assert.strictEqual(dropped, 5);
+  assert.strictEqual(
+    parseMealSummary({ day: "2026-12-14", meals: 1, kcal: -500, proteinG: 10 }),
+    null
+  );
+  const s = parseMealSummary({
+    day: "2026-12-14", meals: 1, kcal: 500, proteinG: 10,
+    kcalLow: -1, carbsG: -20, sodiumMg: Number.NaN,
+  });
+  assert.ok(s);
+  assert.strictEqual(s.kcalLow, undefined);
+  assert.strictEqual(s.carbsG, 0);
+  assert.strictEqual(s.sodiumMg, undefined);
 });
 
 console.log(`\n${passed} meal-foods checks passed`);
