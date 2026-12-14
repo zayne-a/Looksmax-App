@@ -21,24 +21,47 @@ const archivo = Fraunces({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://looksmax-app-ten.vercel.app"),
-  title: "MewMax — AI PSL Score out of 8, Looksmax Coach and Protocols",
+  applicationName: "MewMax",
+  title: "MewMax: AI PSL Score",
   description:
-    "Get your AI PSL score out of 8 and Potential from a specialised AI face analysis, front and side. Region breakdown, personalised protocols and an AI looksmax coach that builds your day. Free score in the app.",
+    "Get your AI PSL score out of 8 and Potential from front and side photos. Personalised protocols and an AI coach build your day around your weakest signals.",
   alternates: { canonical: "/" },
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon.png", sizes: "512x512", type: "image/png" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  appleWebApp: {
+    capable: true,
+    title: "MewMax",
+    statusBarStyle: "black-translucent",
+  },
   openGraph: {
     url: "/",
-    title: "MewMax — AI PSL Score out of 8, Looksmax Coach and Protocols",
+    title: "MewMax: AI PSL Score",
     description:
-      "Get your AI PSL score out of 8 and Potential from a specialised AI face analysis, front and side. Region breakdown, personalised protocols and an AI looksmax coach that builds your day. Free score in the app.",
+      "Get your AI PSL score out of 8 and Potential from front and side photos. Personalised protocols and an AI coach build your day around your weakest signals.",
     siteName: "MewMax",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "MewMax — AI PSL Score out of 8, Looksmax Coach and Protocols",
+    title: "MewMax: AI PSL Score",
     description:
-      "Get your AI PSL score out of 8 and Potential from a specialised AI face analysis, front and side. Region breakdown, personalised protocols and an AI looksmax coach that builds your day. Free score in the app.",
+      "Get your AI PSL score out of 8 and Potential from front and side photos. Personalised protocols and an AI coach build your day around your weakest signals.",
   },
+};
+
+const websiteJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "MewMax",
+  alternateName: "MewMax AI",
+  url: "https://looksmax-app-ten.vercel.app/",
 };
 
 export default function RootLayout({
@@ -49,6 +72,10 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${archivo.variable}`}>
       <body>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
+        />
         <AppProvider>
           <AppSettingsGate>
             <SiteChrome>{children}</SiteChrome>
