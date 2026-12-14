@@ -29,6 +29,7 @@ import {
   validateMealItems,
   type Nutrients,
 } from "@/lib/meal-foods";
+import { hedgedAttempts, parseKeyPool } from "@/lib/gemini-hedge";
 
 export const maxDuration = 60;
 
@@ -38,6 +39,11 @@ const MAX_PHOTO_CHARS = 4_000_000;
 const ATTEMPT_TIMEOUT_MS = 30_000;
 const MAX_KEYS_PER_REQUEST = 4;
 const KEY_COOLDOWN_MS = 60_000;
+const KEY_DEAD_COOLDOWN_MS = 10 * 60_000;
+// NativeMode speed method: next healthy dedicated key joins after
+// 4s; first quality-gated Flash reply wins and aborts losers.
+const HEDGE_STAGGER_MS = 4_000;
+const OVERALL_DEADLINE_MS = 45_000;
 const CACHE_MAX_ENTRIES = 200;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -84,13 +90,10 @@ async function entitlementForToken(
 // ---------- Dedicated meal keys (NEVER the face pool) ----------
 
 function getMealApiKeys(): string[] {
-  const pool = (process.env.MEAL_GEMINI_API_KEYS ?? "")
-    .split(",")
-    .map((k) => k.trim())
-    .filter((k) => k.length > 0);
-  if (pool.length > 0) return pool;
-  const single = process.env.MEAL_GEMINI_API_KEY?.trim();
-  return single ? [single] : [];
+  return parseKeyPool(
+    process.env.MEAL_GEMINI_API_KEYS,
+    process.env.MEAL_GEMINI_API_KEY
+  );
 }
 
 const keyCooldowns = new Map<number, number>();
@@ -250,11 +253,11 @@ async function releasePhotoSlot(
   }
 }
 
-// ---------- Gemini call (flash, temperature 0, JSON out) ----------
+// ---------- Gemini call (hedged Flash, temperature 0, JSON out) ----------
 
 interface GeminiResult {
   ok: boolean;
-  text: string;
+  parsed: Record<string, unknown> | null;
   error: string;
 }
 
@@ -263,69 +266,127 @@ async function callGeminiJson(
   system: string,
   userText: string,
   photoBase64: string,
-  mimeType: string
+  mimeType: string,
+  validate: (parsed: Record<string, unknown>) => boolean
 ): Promise<GeminiResult> {
-  let lastError = "no attempt made";
-  for (const ki of orderedKeyIndexes(keys.length)) {
-    try {
-      // Key as query param per the Gemini API contract; never logged.
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(keys[ki])}`;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [
-            {
-              role: "user",
-              parts: [
-                { inlineData: { mimeType, data: photoBase64 } },
-                { text: userText },
+  const deadline = Date.now() + OVERALL_DEADLINE_MS;
+  const race = await hedgedAttempts(
+    orderedKeyIndexes(keys.length).map((ki) => ({
+      keyIndex: ki,
+      model: MODEL,
+      run: async (signal: AbortSignal) => {
+        try {
+          const remaining = deadline - Date.now();
+          if (remaining < 1_000) {
+            return {
+              ok: false as const,
+              timedOut: true,
+              error: `${MODEL} deadline reached`,
+            };
+          }
+          // Key as query param per the Gemini API contract; never logged.
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(keys[ki])}`;
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.any([
+              signal,
+              AbortSignal.timeout(Math.min(ATTEMPT_TIMEOUT_MS, remaining)),
+            ]),
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: system }] },
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    { inlineData: { mimeType, data: photoBase64 } },
+                    { text: userText },
+                  ],
+                },
               ],
-            },
-          ],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0,
-            maxOutputTokens: 1500,
-          },
-        }),
-      });
-      const bodyText = await res.text().catch(() => "");
-      if (!res.ok) {
-        lastError = `${MODEL} returned HTTP ${res.status}`;
-        // Quota / permission failures are key-level: cool the key down
-        // and try the next dedicated key.
-        if (res.status === 429 || res.status === 403) {
-          keyCooldowns.set(ki, Date.now() + KEY_COOLDOWN_MS);
-          continue;
+              generationConfig: {
+                responseMimeType: "application/json",
+                temperature: 0,
+                maxOutputTokens: 1500,
+                // NativeMode diagnosis: default thinking is the hang.
+                // Meal identification/OCR keeps Flash, with minimal
+                // thinking and a semantic quality gate below.
+                thinkingConfig: { thinkingLevel: "minimal" },
+              },
+            }),
+          });
+          const bodyText = await res.text().catch(() => "");
+          if (!res.ok) {
+            return {
+              ok: false as const,
+              quota: res.status === 429,
+              fatal: res.status === 403,
+              capacity: res.status === 503,
+              error: `${MODEL} returned HTTP ${res.status}`,
+            };
+          }
+          let data: {
+            candidates?: { content?: { parts?: { text?: string }[] } }[];
+          };
+          try {
+            data = JSON.parse(bodyText) as typeof data;
+          } catch {
+            return {
+              ok: false as const,
+              error: `${MODEL} returned bad JSON`,
+            };
+          }
+          const text = (data.candidates?.[0]?.content?.parts ?? [])
+            .map((part) => part.text ?? "")
+            .join("");
+          const parsed = text.trim() ? parseJsonReply(text) : null;
+          if (!parsed || !validate(parsed)) {
+            return {
+              ok: false as const,
+              error: `${MODEL} returned an incomplete reply`,
+            };
+          }
+          return { ok: true as const, value: parsed };
+        } catch (e) {
+          if (signal.aborted) {
+            return { ok: false as const, error: "aborted" };
+          }
+          const timedOut = e instanceof Error && e.name === "TimeoutError";
+          return {
+            ok: false as const,
+            timedOut,
+            error: timedOut
+              ? `${MODEL} timed out`
+              : e instanceof Error
+                ? e.message
+                : String(e),
+          };
         }
-        if (res.status === 503) continue; // model capacity — next key may land
-        return { ok: false, text: "", error: lastError };
-      }
-      const data = JSON.parse(bodyText) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
-      };
-      const text = (data.candidates?.[0]?.content?.parts ?? [])
-        .map((p) => p.text ?? "")
-        .join("");
-      if (!text.trim()) {
-        lastError = `${MODEL} returned an empty reply`;
-        continue;
-      }
-      return { ok: true, text, error: "" };
-    } catch (e) {
-      lastError =
-        e instanceof Error && e.name === "TimeoutError"
-          ? `${MODEL} timed out`
-          : e instanceof Error
-            ? e.message
-            : String(e);
-      keyCooldowns.set(ki, Date.now() + KEY_COOLDOWN_MS);
+      },
+    })),
+    {
+      staggerMs: HEDGE_STAGGER_MS,
+      deadline,
+      onFailure: (attempt, failure) => {
+        if (failure.quota || failure.timedOut) {
+          keyCooldowns.set(attempt.keyIndex, Date.now() + KEY_COOLDOWN_MS);
+        } else if (failure.fatal) {
+          keyCooldowns.set(
+            attempt.keyIndex,
+            Date.now() + KEY_DEAD_COOLDOWN_MS
+          );
+        }
+      },
     }
+  );
+  if (race.winner) {
+    return { ok: true, parsed: race.winner.value, error: "" };
   }
-  return { ok: false, text: "", error: lastError };
+  return {
+    ok: false,
+    parsed: null,
+    error: race.failures.at(-1)?.failure.error ?? "no attempt made",
+  };
 }
 
 function parseJsonReply(text: string): Record<string, unknown> | null {
@@ -664,7 +725,25 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       ? "Identify the food in this meal photo and estimate portions."
       : "Transcribe the nutrition label in this photo.",
     photoBase64,
-    mimeType
+    mimeType,
+    (candidate) => {
+      // Quality gate: only a semantically complete Flash reply can
+      // win the race. Honest no-food / unreadable-label replies are
+      // complete answers and still surface as their named 422s.
+      if (mode === "meal") {
+        if (candidate.isFood === false) return Array.isArray(candidate.items);
+        return (
+          candidate.isFood === true &&
+          validateMealItems(candidate.items).items.length > 0
+        );
+      }
+      if (candidate.readable === false) return true;
+      return (
+        candidate.readable === true &&
+        (validateNutrientBlock(candidate.per100, "100g") !== null ||
+          validateNutrientBlock(candidate.perServing, "serving") !== null)
+      );
+    }
   );
   if (!result.ok) {
     await releasePhotoSlot(admin, ent.userId, day, photoCount);
@@ -674,7 +753,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       503
     );
   }
-  const parsed = parseJsonReply(result.text);
+  const parsed = result.parsed;
   if (!parsed) {
     await releasePhotoSlot(admin, ent.userId, day, photoCount);
     return err(
