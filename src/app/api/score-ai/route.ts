@@ -145,6 +145,10 @@ import {
   type ScanErrorCode,
 } from "../../../lib/score-reliability";
 import { calibrateLiteEntries } from "../../../lib/score-calibration";
+import {
+  decideEngine, keyTierOf, resolveEngineConfig,
+  DEFAULT_ENGINE_CONFIG, type EngineConfig,
+} from "../../../lib/scoring-engine";
 
 export const maxDuration = 60;
 
@@ -1387,6 +1391,28 @@ export async function GET(req: NextRequest) {
   }
 }
 
+/** Engine config: app_settings "scoring_engine" (admin-editable,
+ *  instant rollback) over env JSON over defaults. Bounded wait,
+ *  fail-soft to defaults: config trouble never breaks scoring. */
+async function loadEngineConfig(): Promise<EngineConfig> {
+  try {
+    const admin = serviceClient();
+    if (admin) {
+      const { data } = await withTimeout(
+        admin.from("app_settings").select("value").eq("key", "scoring_engine").maybeSingle(),
+        2_000
+      );
+      if (data?.value) return resolveEngineConfig(data.value);
+    }
+  } catch { /* fall through */ }
+  try {
+    if (process.env.SCORE_ENGINE_CONFIG) {
+      return resolveEngineConfig(JSON.parse(process.env.SCORE_ENGINE_CONFIG));
+    }
+  } catch { /* defaults */ }
+  return DEFAULT_ENGINE_CONFIG;
+}
+
 export async function POST(req: NextRequest) {
   const startedAt = Date.now();
   const scanRequestId =
@@ -1464,9 +1490,31 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const engineConfig = await loadEngineConfig();
+  const engineDecision = decideEngine(engineConfig, {
+    userId: ent.userId,
+    platform: typeof b.platform === "string" ? b.platform : null,
+    appVersion: typeof b.appVersion === "string" ? b.appVersion : null,
+    cohort: typeof b.cohort === "string" ? b.cohort : null,
+    forceEngine: process.env.SCORE_ENGINE_FORCE ?? null,
+  });
+  // Only hybrid-v6 executes in this pass. A routed non-hybrid
+  // engine is recorded honestly and hybrid runs, never faked.
+  const engineProvenance = {
+    engineRequested: engineDecision.engine,
+    engineExecuted: "hybrid-v6",
+    engineVersion: engineDecision.engineVersion,
+    shadowEngine: engineDecision.shadowEngine,
+    rolloutBucket: engineDecision.bucket,
+    inRollout: engineDecision.inRollout,
+    guardrailApplied: engineDecision.guardrailApplied,
+    configVersion: engineDecision.configVersion,
+    keyTier: keyTierOf(process.env),
+  };
+  logScan({ scanRequestId, stage: "engine_decision", ...engineProvenance });
   const executeArgs: ExecuteArgs = {
     startedAt, scanRequestId, photo, mimeType, sidePhoto, geometry,
-    includeRegions, isPro, authMs: ent.authMs, bodyMs, idemKeys,
+    includeRegions, isPro, authMs: ent.authMs, bodyMs, idemKeys, engineProvenance,
   };
   // Durable job mode (2026-12-25): claim a scan_jobs row, run in
   // after(), answer 202. Phone polls GET by scan_request_id, so a
@@ -1507,6 +1555,7 @@ interface ExecuteArgs {
   authMs: number;
   bodyMs: number;
   idemKeys: string[];
+  engineProvenance: Record<string, unknown>;
 }
 
 /** Provider execution: at most two attempts, primary then a
@@ -1577,7 +1626,7 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
         aPartOf(calibratedAttempt.criteria, calibratedAttempt.regions),
         calibratedAttempt.rawMean, sidePhoto !== null,
         Date.now() - startedAt,
-        { scanRequestId, attempts: i + 1, finishReason: attempt.finishReason, usage: attempt.usage }
+        { scanRequestId, attempts: i + 1, finishReason: attempt.finishReason, usage: attempt.usage, engine: args.engineProvenance }
       );
       for (const key of idemKeys) idempotencySet(key, responseBody);
       logScan({ scanRequestId, stage: "success", model: attempt.model, attempts: i + 1, latencyMs: Date.now() - startedAt });
@@ -1619,6 +1668,7 @@ function successBody(
     attempts: number;
     finishReason: string | null;
     usage: { input: number | null; output: number | null; thinking: number | null };
+    engine: Record<string, unknown>;
   }
 ): Record<string, unknown> {
   return {
@@ -1651,5 +1701,6 @@ function successBody(
     attempts: meta.attempts,
     finishReason: meta.finishReason,
     usage: meta.usage,
+    engine: meta.engine,
   };
 }

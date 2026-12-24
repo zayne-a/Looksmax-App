@@ -3,7 +3,7 @@ import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
 import { AppProvider } from "@/lib/store";
 import SiteChrome from "@/components/SiteChrome";
-import SupportChat from "@/components/SupportChat";
+import DeferredSupportChat from "@/components/DeferredSupportChat";
 import AppSettingsGate from "@/components/AppSettingsGate";
 
 const inter = Inter({
@@ -79,7 +79,7 @@ export default function RootLayout({
         <AppProvider>
           <AppSettingsGate>
             <SiteChrome>{children}</SiteChrome>
-            <SupportChat />
+            <DeferredSupportChat />
           </AppSettingsGate>
         </AppProvider>
       </body>

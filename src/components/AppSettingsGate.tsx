@@ -3,7 +3,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useAppSettings } from "@/lib/use-settings";
-import { getSupabase } from "@/lib/supabase";
 
 /**
  * AppSettingsGate — the web consumer of the maintenance +
@@ -47,6 +46,7 @@ export default function AppSettingsGate({ children }: { children: ReactNode }) {
     if (!settings.maintenance.on) return;
     let live = true;
     void (async () => {
+      const { getSupabase } = await import("@/lib/supabase");
       const sb = getSupabase();
       if (!sb) return;
       const { data } = await sb.auth.getSession();

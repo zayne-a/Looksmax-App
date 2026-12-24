@@ -8,8 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import type { AscendPlan, FaceMeasurements, QuizAnswers } from "./types";
-import { getSupabase } from "./supabase";
-import { fetchProfile, type Profile } from "./account";
+import type { Profile } from "./account";
 
 export interface SessionUser {
   id: string;
@@ -57,9 +56,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Auth hydration: mirror the Supabase session into the store and keep
   // it live. No-ops entirely when Supabase isn't configured.
   useEffect(() => {
-    const sb = getSupabase();
-    if (!sb) return;
+    // Supabase bundle loads after first paint, not in the
+    // homepage hydration path (2026-12-25 speed pass).
     let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+    void (async () => {
+    const { getSupabase } = await import("./supabase");
+    const { fetchProfile } = await import("./account");
+    const sb = getSupabase();
+    if (!sb || cancelled) return;
 
     const sync = async (userId: string | null, email?: string) => {
       if (!userId) {
@@ -84,13 +89,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
       void sync(session?.user?.id ?? null, session?.user?.email ?? undefined);
     });
+    unsubscribe = () => sub.subscription.unsubscribe();
+    })();
     return () => {
       cancelled = true;
-      sub.subscription.unsubscribe();
+      unsubscribe?.();
     };
   }, []);
 
   const signOut = async () => {
+    const { getSupabase } = await import("./supabase");
     const sb = getSupabase();
     if (sb) await sb.auth.signOut();
     setUser(null);
