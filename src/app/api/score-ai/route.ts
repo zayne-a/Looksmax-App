@@ -128,13 +128,22 @@
 // treated as free, not rejected.
 
 import { createClient } from "@supabase/supabase-js";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import {
   boneCompositeOf,
   harmonyFixedOf,
   misfitFromMetrics,
 } from "../../../lib/psl";
-import { hedgedAttempts, parseKeyPool } from "../../../lib/gemini-hedge";
+import { parseKeyPool } from "../../../lib/gemini-hedge";
+import {
+  buildAttemptPlan,
+  MAX_FRONT_PHOTO_CHARS,
+  payloadTooLarge,
+  providerErrorCode,
+  sanitiseScanRequestId,
+  scoringResponseSchema,
+  type ScanErrorCode,
+} from "../../../lib/score-reliability";
 import { calibrateLiteEntries } from "../../../lib/score-calibration";
 
 export const maxDuration = 60;
@@ -150,7 +159,6 @@ export const maxDuration = 60;
 // the hedged ladder. Still Flash only, never Lite.
 const FLASH_LEAD = "gemini-3.5-flash-lite";
 const FLASH_ALT = "gemini-3-flash-preview";
-const FLASH_ALT2 = "gemini-3.5-flash";
 
 /** Thinking level per model: minimal is supported by 3-flash-preview
  *  and 3.6, but 3.7/3.8 reject it with HTTP 400 (probed live
@@ -169,23 +177,30 @@ function thinkingLevelFor(model: string): "minimal" | "low" {
 // different projects, so one project's blown bucket must not stop
 // the ladder (the old "2 consecutive quota errors stop Flash" rule
 // is gone: every key gets its attempt).
-const ATTEMPT_TIMEOUT_MS = 20_000;
-const OVERALL_DEADLINE_MS = 55_000;
-const MAX_FLASH_KEYS = 8;
-// NativeMode speed method, adapted for vision: a second healthy
-// distinct-account Flash key joins after 6s, then Flash escalation
-// and another lead key stagger in. First quality-gated result wins
-// and aborts losers. No Lite attempt can ever produce this score.
-const HEDGE_STAGGER_MS = 12_000;
+// Reliability policy (2026-12-25): at most TWO provider attempts
+// per scan request, sequential, different models. The old 8-key
+// same-model hedged race burned free quota, amplified one slow
+// scan into many failures, and repeated model-level 503s across
+// keys. Primary is the calibrated Lite lead; fallback is Flash
+// Preview, which answered vision in 6-9s in the 14 Dec probe.
+// Fallback criteria are NOT Lite-translated (different idiom);
+// the model used is returned and logged on every response.
+const PRIMARY_TIMEOUT_MS = 25_000;
+const FALLBACK_TIMEOUT_MS = 20_000;
+// Model deadline starts AFTER auth + body parse, so Supabase or
+// upload time never steals provider time. Capped so the function
+// still answers inside maxDuration.
+const MODEL_BUDGET_MS = 50_000;
+const FUNCTION_BUDGET_MS = 56_000;
 const KEY_COOLDOWN_MS = 60_000;
 // v6 speed pass: a 403 is a dead/revoked key — rest it far longer
 // than a quota cooldown so later requests stop wasting attempts
 // on it. In-memory per warm instance, like all cooldowns here.
 const KEY_DEAD_COOLDOWN_MS = 10 * 60_000;
 
-// Base64 photo cap (~3 MB of image). Harness photos are ≤ 460 KB.
-// Applies to the front photo AND the side photo separately.
-const MAX_PHOTO_CHARS = 4_000_000;
+// Base64 budgets live in lib/score-reliability: front + side
+// total stays safely below Vercel's 4.5 MB function body limit,
+// so oversize fails with our own 413, never a platform HTML page.
 
 // Re-centring shift: 0 under v5 — the v5 criteria are NOT re-centred
 // at parse time. The FROZEN CALIBRATION below is the translation
@@ -278,7 +293,12 @@ const keyCooldowns = new Map<number, number>();
 let keyCursor = 0;
 
 function getApiKeys(): string[] {
-  return parseKeyPool(process.env.GEMINI_API_KEYS, process.env.GEMINI_API_KEY);
+  // One paid primary key later: SCORE_GEMINI_API_KEY always leads,
+  // the free pool remains only as fallback capacity. Today, with
+  // no primary set, behaviour is the existing pool order.
+  const primary = process.env.SCORE_GEMINI_API_KEY?.trim();
+  const pool = parseKeyPool(process.env.GEMINI_API_KEYS, process.env.GEMINI_API_KEY);
+  return primary ? [...new Set([primary, ...pool])] : pool;
 }
 
 function isKeyCoolingDown(index: number, now: number): boolean {
@@ -569,6 +589,7 @@ async function callGemini(
 ): Promise<Response> {
   // Key is passed as a query param per the Gemini API contract; it is never logged.
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  void raceSignal;
   const parts: unknown[] = [{ inlineData: { mimeType, data: photoBase64 } }];
   if (sidePhoto) {
     parts.push({
@@ -579,14 +600,16 @@ async function callGemini(
   return fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    signal: raceSignal
-      ? AbortSignal.any([raceSignal, AbortSignal.timeout(timeoutMs)])
-      : AbortSignal.timeout(timeoutMs),
+    signal: AbortSignal.timeout(timeoutMs),
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents: [{ role: "user", parts }],
       generationConfig: {
         responseMimeType: "application/json",
+        // Strict structured output mirroring the prompt shape.
+        // Prompt meaning and calibration unchanged; malformed
+        // JSON simply stops reaching the parser.
+        responseSchema: scoringResponseSchema(includeRegions),
         temperature: SCORING_TEMPERATURE,
         thinkingConfig: { thinkingLevel: thinkingLevelFor(model) },
         // 10 scored items in pro mode (6 criteria + 4 regions),
@@ -619,6 +642,30 @@ function extractText(data: unknown): string | null {
     })
     .join("");
   return text.length > 0 ? text : null;
+}
+
+/** Provider metadata for logs/response: finish reason, safety
+ *  block and token usage. Never includes reply content. */
+function extractMeta(data: unknown): {
+  finishReason: string | null;
+  blockReason: string | null;
+  usage: { input: number | null; output: number | null; thinking: number | null };
+} {
+  const root = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  const candidates = Array.isArray(root.candidates) ? root.candidates : [];
+  const first = (candidates[0] ?? {}) as Record<string, unknown>;
+  const feedback = (root.promptFeedback ?? {}) as Record<string, unknown>;
+  const usage = (root.usageMetadata ?? {}) as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  return {
+    finishReason: typeof first.finishReason === "string" ? first.finishReason : null,
+    blockReason: typeof feedback.blockReason === "string" ? feedback.blockReason : null,
+    usage: {
+      input: num(usage.promptTokenCount),
+      output: num(usage.candidatesTokenCount),
+      thinking: num(usage.thoughtsTokenCount),
+    },
+  };
 }
 
 /** Parse one { score, reason } entry. Null score WITH a reason
@@ -1054,13 +1101,19 @@ type Attempt =
       regions: Regions | null;
       potential: Potential;
       rawMean: number | null;
+      finishReason: string | null;
+      usage: { input: number | null; output: number | null; thinking: number | null };
+      latencyMs: number;
     }
   | {
       ok: false;
+      code: ScanErrorCode;
       quota: boolean;
       fatal: boolean;
       timedOut: boolean;
       error: string;
+      finishReason: string | null;
+      latencyMs: number;
     };
 
 /**
@@ -1077,97 +1130,60 @@ async function tryAttempt(
   userText: string,
   includeRegions: boolean,
   timeoutMs: number,
-  sidePhoto?: { base64: string; mimeType: string } | null,
-  raceSignal?: AbortSignal
+  sidePhoto?: { base64: string; mimeType: string } | null
 ): Promise<Attempt> {
+  const attemptStart = Date.now();
+  const fail = (
+    code: ScanErrorCode,
+    error: string,
+    extra: Partial<{ quota: boolean; fatal: boolean; timedOut: boolean; finishReason: string | null }> = {}
+  ): Attempt => ({
+    ok: false,
+    code,
+    quota: extra.quota ?? code === "provider_quota",
+    fatal: extra.fatal ?? code === "provider_auth",
+    timedOut: extra.timedOut ?? code === "provider_timeout",
+    error,
+    finishReason: extra.finishReason ?? null,
+    latencyMs: Date.now() - attemptStart,
+  });
   try {
     const res = await callGemini(
-      model,
-      apiKey,
-      photoBase64,
-      mimeType,
-      userText,
-      timeoutMs,
-      sidePhoto,
-      includeRegions,
-      raceSignal
+      model, apiKey, photoBase64, mimeType, userText,
+      timeoutMs, sidePhoto, includeRegions
     );
     const body = await res.text();
     if (!res.ok) {
-      return {
-        ok: false,
-        quota: isQuotaError(res.status, body),
-        fatal: isPermissionError(res.status),
-        timedOut: false,
-        error: `gemini ${res.status}`,
-      };
+      const code = providerErrorCode(res.status, body);
+      return fail(code, `gemini ${res.status}`);
     }
     let data: unknown;
-    try {
-      data = JSON.parse(body);
-    } catch {
-      return {
-        ok: false,
-        quota: false,
-        fatal: false,
-        timedOut: false,
-        error: "bad gemini json",
-      };
+    try { data = JSON.parse(body); } catch {
+      return fail("provider_bad_output", "bad gemini json");
     }
+    const meta = extractMeta(data);
     const text = extractText(data);
     if (text === null) {
-      return {
-        ok: false,
-        quota: false,
-        fatal: false,
-        timedOut: false,
-        error: "empty gemini reply",
-      };
+      return fail("provider_bad_output",
+        meta.blockReason ? `blocked: ${meta.blockReason}` : "empty gemini reply",
+        { finishReason: meta.finishReason });
     }
     const parsed = parseScoring(text, includeRegions);
     if (parsed === null || !passesScoringQualityGate(parsed, includeRegions)) {
-      return {
-        ok: false,
-        quota: false,
-        fatal: false,
-        timedOut: false,
-        error: parsed === null ? "unparseable criteria" : "incomplete criteria",
-      };
+      return fail("provider_bad_output",
+        parsed === null ? "unparseable criteria" : "incomplete criteria",
+        { finishReason: meta.finishReason });
     }
     return {
-      ok: true,
-      model,
-      criteria: parsed.criteria,
-      regions: parsed.regions,
-      potential: parsed.potential,
-      rawMean: parsed.rawMean,
+      ok: true, model,
+      criteria: parsed.criteria, regions: parsed.regions,
+      potential: parsed.potential, rawMean: parsed.rawMean,
+      finishReason: meta.finishReason, usage: meta.usage,
+      latencyMs: Date.now() - attemptStart,
     };
   } catch (err) {
-    if (raceSignal?.aborted) {
-      return {
-        ok: false,
-        quota: false,
-        fatal: false,
-        timedOut: false,
-        error: "aborted",
-      };
-    }
-    if (isTimeoutError(err)) {
-      return {
-        ok: false,
-        quota: false,
-        fatal: false,
-        timedOut: true,
-        error: "timeout",
-      };
-    }
-    return {
-      ok: false,
-      quota: false,
-      fatal: false,
-      timedOut: false,
-      error: "fetch failed",
-    };
+    if (isTimeoutError(err)) return fail("provider_timeout", "timeout");
+    return fail("provider_error", "fetch failed");
   }
 }
 
@@ -1180,35 +1196,52 @@ function serviceClient() {
   return createClient(url, serviceKey, { auth: { persistSession: false } });
 }
 
-async function entitlementForToken(
-  token: string
-): Promise<{ userId: string; is_admin: boolean; is_premium: boolean } | null> {
+type Entitlement =
+  | { ok: true; userId: string; is_admin: boolean; is_premium: boolean; authMs: number }
+  | { ok: false; code: "auth_invalid" | "auth_unavailable"; authMs: number };
+
+/** Bounded wait: a slow Supabase auth/profile call must not eat
+ *  the model budget or hang the function. The underlying request
+ *  may finish later; we simply stop waiting for it. */
+function withTimeout<T>(promise: PromiseLike<T>, ms: number): Promise<T> {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("stage_timeout")), ms)
+    ),
+  ]);
+}
+
+async function entitlementForToken(token: string): Promise<Entitlement> {
+  const authStart = Date.now();
   const admin = serviceClient();
-  if (!admin) return null;
+  if (!admin) return { ok: false, code: "auth_unavailable", authMs: 0 };
+  let uid: string | undefined;
   try {
-    const { data: userData } = await admin.auth.getUser(token);
-    const uid = userData?.user?.id;
-    if (!uid) return null;
-    const { data: profile } = await admin
-      .from("profiles")
-      .select("is_admin, is_premium")
-      .eq("id", uid)
-      .single();
-    // No profile row (e.g. an anonymous/guest session whose row was
-    // never created) is a FREE user, not an error: free users are
-    // entitled to this endpoint (free mode), and the tier check
-    // below still keeps regions Pro-only. Only an invalid token
-    // (no user above) rejects.
-    if (!profile) {
-      return { userId: uid, is_admin: false, is_premium: false };
-    }
+    const { data: userData, error } = await withTimeout(admin.auth.getUser(token), 5_000);
+    if (error) return { ok: false, code: "auth_invalid", authMs: Date.now() - authStart };
+    uid = userData?.user?.id;
+  } catch (err) {
+    const timedOut = err instanceof Error && err.message === "stage_timeout";
+    return { ok: false, code: timedOut ? "auth_unavailable" : "auth_invalid", authMs: Date.now() - authStart };
+  }
+  if (!uid) return { ok: false, code: "auth_invalid", authMs: Date.now() - authStart };
+  try {
+    const { data: profile } = await withTimeout(
+      admin.from("profiles").select("is_admin, is_premium").eq("id", uid).single(),
+      3_000
+    );
+    // No profile row (anonymous/guest) is a FREE user, not an
+    // error. A slow/failed profile read also downgrades to free
+    // rather than failing the scan.
     return {
-      userId: uid,
-      is_admin: Boolean(profile.is_admin),
-      is_premium: Boolean(profile.is_premium),
+      ok: true, userId: uid,
+      is_admin: Boolean(profile?.is_admin),
+      is_premium: Boolean(profile?.is_premium),
+      authMs: Date.now() - authStart,
     };
   } catch {
-    return null;
+    return { ok: true, userId: uid, is_admin: false, is_premium: false, authMs: Date.now() - authStart };
   }
 }
 
@@ -1217,239 +1250,360 @@ function bearer(req: NextRequest): string | null {
   return header?.startsWith("Bearer ") ? header.slice(7) : null;
 }
 
+/** Structured scan log: ids, stages, sizes, models, codes and
+ *  timings only. Never photo content, tokens, keys or reasons. */
+function logScan(event: Record<string, unknown>): void {
+  console.info(JSON.stringify({ tag: "score-ai", ...event }));
+}
+
+/** Idempotency: a retried request (same user + scan_request_id,
+ *  or same user + photo identity hash) replays the stored success
+ *  instead of spending another provider call. In-memory per warm
+ *  instance, 10 minute TTL: feasible within the current
+ *  architecture; the phone cache remains the durable layer. */
+const idempotencyCache = new Map<string, { at: number; body: Record<string, unknown> }>();
+const IDEMPOTENCY_TTL_MS = 10 * 60_000;
+function idempotencyGet(key: string): Record<string, unknown> | null {
+  const hit = idempotencyCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > IDEMPOTENCY_TTL_MS) {
+    idempotencyCache.delete(key);
+    return null;
+  }
+  return hit.body;
+}
+function idempotencySet(key: string, body: Record<string, unknown>): void {
+  if (idempotencyCache.size > 500) idempotencyCache.clear();
+  idempotencyCache.set(key, { at: Date.now(), body });
+}
+
+// ---------- Durable scan jobs (scan_jobs table) ----------
+// No photo content stored. Every call fails soft: if the table
+// is not migrated yet, POST falls back to synchronous execution.
+
+type JobClaim =
+  | { kind: "claimed" }
+  | { kind: "running" }
+  | { kind: "completed"; body: Record<string, unknown> }
+  | { kind: "unavailable" };
+
+async function claimScanJob(
+  userId: string, scanRequestId: string, photoHash: string | null
+): Promise<JobClaim> {
+  const admin = serviceClient();
+  if (!admin) return { kind: "unavailable" };
+  try {
+    const { data: existing, error: readError } = await withTimeout(
+      admin.from("scan_jobs").select("status, result, updated_at")
+        .eq("user_id", userId).eq("scan_request_id", scanRequestId).maybeSingle(),
+      3_000
+    );
+    if (readError) return { kind: "unavailable" };
+    if (existing?.status === "completed" && existing.result) {
+      return { kind: "completed", body: existing.result as Record<string, unknown> };
+    }
+    if (existing?.status === "running") {
+      const ageMs = Date.now() - new Date(existing.updated_at as string).getTime();
+      if (ageMs < 100_000) return { kind: "running" };
+      // Stale running job: the function died. Reclaim it.
+      const { error } = await withTimeout(
+        admin.from("scan_jobs").update({ status: "running", updated_at: new Date().toISOString(), photo_hash: photoHash })
+          .eq("user_id", userId).eq("scan_request_id", scanRequestId),
+        3_000
+      );
+      return error ? { kind: "unavailable" } : { kind: "claimed" };
+    }
+    const { error } = await withTimeout(
+      admin.from("scan_jobs").upsert(
+        { user_id: userId, scan_request_id: scanRequestId, photo_hash: photoHash, status: "running", result: null, error_code: null, updated_at: new Date().toISOString() },
+        { onConflict: "user_id,scan_request_id" }
+      ),
+      3_000
+    );
+    return error ? { kind: "unavailable" } : { kind: "claimed" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+async function finishScanJob(
+  userId: string, scanRequestId: string,
+  result: { status: number; body: Record<string, unknown> }
+): Promise<void> {
+  const admin = serviceClient();
+  if (!admin) return;
+  try {
+    await withTimeout(
+      admin.from("scan_jobs").update({
+        status: result.status === 200 ? "completed" : "failed",
+        result: result.status === 200 ? result.body : null,
+        error_code: result.status === 200 ? null : String(result.body.code ?? "ai_unavailable"),
+        model: typeof result.body.model === "string" ? result.body.model : null,
+        attempts: typeof result.body.attempts === "number" ? result.body.attempts : 0,
+        updated_at: new Date().toISOString(),
+      }).eq("user_id", userId).eq("scan_request_id", scanRequestId),
+      5_000
+    );
+  } catch {
+    logScan({ scanRequestId, stage: "job_finish_write_failed" });
+  }
+}
+
+/** Poll a durable scan job by scan_request_id. */
+export async function GET(req: NextRequest) {
+  const scanRequestId = sanitiseScanRequestId(req.nextUrl.searchParams.get("scanRequestId"));
+  if (!scanRequestId) {
+    return NextResponse.json({ ok: false, code: "bad_request", detail: "scanRequestId required" }, { status: 400 });
+  }
+  const token = bearer(req);
+  if (!token) return NextResponse.json({ ok: false, code: "auth_missing" }, { status: 401 });
+  const ent = await entitlementForToken(token);
+  if (!ent.ok) {
+    return NextResponse.json({ ok: false, code: ent.code }, { status: ent.code === "auth_unavailable" ? 503 : 401 });
+  }
+  const admin = serviceClient();
+  if (!admin) return NextResponse.json({ ok: false, code: "auth_unavailable" }, { status: 503 });
+  try {
+    const { data, error } = await withTimeout(
+      admin.from("scan_jobs").select("status, result, error_code, attempts, updated_at")
+        .eq("user_id", ent.userId).eq("scan_request_id", scanRequestId).maybeSingle(),
+      3_000
+    );
+    if (error || !data) {
+      return NextResponse.json({ ok: false, code: "job_not_found", scanRequestId }, { status: 404 });
+    }
+    if (data.status === "completed" && data.result) {
+      return NextResponse.json({ ...(data.result as Record<string, unknown>), scanRequestId });
+    }
+    if (data.status === "failed") {
+      return NextResponse.json(
+        { ok: false, error: "ai_unavailable", code: data.error_code ?? "ai_unavailable", scanRequestId, attempts: data.attempts },
+        { status: 503 }
+      );
+    }
+    return NextResponse.json({ ok: false, status: "running", scanRequestId }, { status: 202 });
+  } catch {
+    return NextResponse.json({ ok: false, code: "auth_unavailable", scanRequestId }, { status: 503 });
+  }
+}
+
 export async function POST(req: NextRequest) {
   const startedAt = Date.now();
-  const deadline = startedAt + OVERALL_DEADLINE_MS;
+  const scanRequestId =
+    sanitiseScanRequestId(req.headers.get("x-scan-request-id")) ??
+    `srv-${startedAt.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const fail = (status: number, code: ScanErrorCode, detail: string) => {
+    logScan({ scanRequestId, stage: "rejected", code, status, latencyMs: Date.now() - startedAt });
+    return NextResponse.json(
+      { ok: false, error: code, code, detail, scanRequestId },
+      { status }
+    );
+  };
 
-  // Auth first: no token or an invalid token never reaches Gemini.
   const token = bearer(req);
-  if (!token) {
-    return NextResponse.json(
-      { ok: false, error: "unauthorized", detail: "missing bearer token" },
-      { status: 401 }
-    );
-  }
+  if (!token) return fail(401, "auth_missing", "missing bearer token");
   const ent = await entitlementForToken(token);
-  if (!ent) {
-    return NextResponse.json(
-      { ok: false, error: "unauthorized", detail: "invalid token or no profile" },
-      { status: 401 }
-    );
+  if (!ent.ok) {
+    return fail(ent.code === "auth_unavailable" ? 503 : 401, ent.code,
+      ent.code === "auth_unavailable" ? "auth service unavailable" : "invalid token");
   }
   const isPro = ent.is_premium || ent.is_admin;
 
+  const bodyStart = Date.now();
   let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: "bad_request", detail: "body is not JSON" },
-      { status: 400 }
-    );
+  try { body = await req.json(); } catch {
+    return fail(400, "bad_request", "body is not JSON");
   }
-  const b = (typeof body === "object" && body !== null ? body : {}) as Record<
-    string,
-    unknown
-  >;
+  const bodyMs = Date.now() - bodyStart;
+  const b = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
   const photo = b.photo;
   if (typeof photo !== "string" || photo.length === 0) {
-    return NextResponse.json(
-      { ok: false, error: "bad_request", detail: "photo (base64) is required" },
-      { status: 400 }
-    );
-  }
-  if (photo.length > MAX_PHOTO_CHARS) {
-    return NextResponse.json(
-      { ok: false, error: "bad_request", detail: "photo too large" },
-      { status: 400 }
-    );
+    return fail(400, "bad_request", "photo (base64) is required");
   }
   const mimeType =
     typeof b.mimeType === "string" &&
     ["image/jpeg", "image/png", "image/webp"].includes(b.mimeType)
-      ? b.mimeType
-      : "image/jpeg";
-  // Optional side photo (base64): sent to the AI as a second image
-  // for the side reads. Oversize side photos are dropped, not
-  // rejected — the front photo still scores.
+      ? b.mimeType : "image/jpeg";
   let sidePhoto: { base64: string; mimeType: string } | null = null;
   if (typeof b.sidePhoto === "string" && b.sidePhoto.length > 0) {
-    if (b.sidePhoto.length <= MAX_PHOTO_CHARS) {
-      const sideMime =
-        typeof b.sideMimeType === "string" &&
-        ["image/jpeg", "image/png", "image/webp"].includes(b.sideMimeType)
-          ? b.sideMimeType
-          : "image/jpeg";
-      sidePhoto = { base64: b.sidePhoto, mimeType: sideMime };
-    }
+    const sideMime =
+      typeof b.sideMimeType === "string" &&
+      ["image/jpeg", "image/png", "image/webp"].includes(b.sideMimeType)
+        ? b.sideMimeType : "image/jpeg";
+    sidePhoto = { base64: b.sidePhoto, mimeType: sideMime };
+  }
+  // Payload budget: front alone oversize is a clear 413. A side
+  // photo that busts the total is dropped (front still scores)
+  // rather than failing the whole scan at the platform wall.
+  if (photo.length > MAX_FRONT_PHOTO_CHARS) {
+    return fail(413, "payload_too_large", "front photo too large; resize and retry");
+  }
+  if (sidePhoto && payloadTooLarge(photo.length, sidePhoto.base64.length)) {
+    logScan({ scanRequestId, stage: "side_dropped", frontChars: photo.length, sideChars: sidePhoto.base64.length });
+    sidePhoto = null;
   }
   const geometry = sanitiseGeometry(
     typeof b.geometry === "object" && b.geometry !== null
-      ? (b.geometry as Record<string, unknown>)
-      : null
+      ? (b.geometry as Record<string, unknown>) : null
   );
-  // Mode comes from the SERVER tier, not the client flag: regions are
-  // scored only for premium/admin callers. A premium caller may still
-  // ask for free mode (includeRegions=false); a free caller asking for
-  // regions gets free mode regardless — the flag can only narrow.
   const includeRegions = isPro && b.includeRegions !== false;
+  const photoHash = typeof b.photoHash === "string" && /^[a-f0-9]{16,128}$/i.test(b.photoHash)
+    ? b.photoHash : null;
 
-  const keys = getApiKeys();
-  if (keys.length === 0) {
-    return NextResponse.json(
-      { ok: false, error: "ai_unavailable", detail: "no gemini keys configured" },
-      { status: 503 }
-    );
+  // Idempotent replay: same request id or same photo identity
+  // from this user returns the stored success, zero provider spend.
+  const idemKeys = [
+    `${ent.userId}:req:${scanRequestId}`,
+    ...(photoHash ? [`${ent.userId}:photo:${photoHash}:${includeRegions ? "pro" : "free"}`] : []),
+  ];
+  for (const key of idemKeys) {
+    const replay = idempotencyGet(key);
+    if (replay) {
+      logScan({ scanRequestId, stage: "idempotent_replay", latencyMs: Date.now() - startedAt });
+      return NextResponse.json({ ...replay, scanRequestId, idempotentReplay: true });
+    }
   }
+
+  const executeArgs: ExecuteArgs = {
+    startedAt, scanRequestId, photo, mimeType, sidePhoto, geometry,
+    includeRegions, isPro, authMs: ent.authMs, bodyMs, idemKeys,
+  };
+  // Durable job mode (2026-12-25): claim a scan_jobs row, run in
+  // after(), answer 202. Phone polls GET by scan_request_id, so a
+  // disconnect survives and retries replay instead of re-spending.
+  // If the table is not migrated yet, claim fails and we fall
+  // through to synchronous execution: never worse than before.
+  if (b.mode === "job") {
+    const claim = await claimScanJob(ent.userId, scanRequestId, photoHash);
+    if (claim.kind === "completed") {
+      return NextResponse.json({ ...claim.body, scanRequestId, idempotentReplay: true });
+    }
+    if (claim.kind === "running") {
+      return NextResponse.json({ ok: false, status: "running", scanRequestId }, { status: 202 });
+    }
+    if (claim.kind === "claimed") {
+      after(async () => {
+        const result = await executeScoring(executeArgs);
+        await finishScanJob(ent.userId, scanRequestId, result);
+      });
+      logScan({ scanRequestId, stage: "job_claimed", latencyMs: Date.now() - startedAt });
+      return NextResponse.json({ ok: false, status: "running", scanRequestId }, { status: 202 });
+    }
+    logScan({ scanRequestId, stage: "job_unavailable_sync_fallback" });
+  }
+  const result = await executeScoring(executeArgs);
+  return NextResponse.json(result.body, { status: result.status });
+}
+
+interface ExecuteArgs {
+  startedAt: number;
+  scanRequestId: string;
+  photo: string;
+  mimeType: string;
+  sidePhoto: { base64: string; mimeType: string } | null;
+  geometry: Record<string, unknown> | null;
+  includeRegions: boolean;
+  isPro: boolean;
+  authMs: number;
+  bodyMs: number;
+  idemKeys: string[];
+}
+
+/** Provider execution: at most two attempts, primary then a
+ *  different-model fallback. Returns status + body so it can run
+ *  synchronously or inside after() as a durable job. */
+async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { startedAt, scanRequestId, photo, mimeType, sidePhoto, geometry, includeRegions, isPro, idemKeys } = args;
+  const ent = { authMs: args.authMs };
+  const bodyMs = args.bodyMs;
+  const keys = getApiKeys();
+  if (keys.length === 0) return { status: 503, body: { ok: false, error: "no_keys", code: "no_keys", detail: "no gemini keys configured", scanRequestId } };
 
   const gender =
     typeof geometry?.gender === "string" &&
     (geometry.gender === "male" || geometry.gender === "female")
-      ? geometry.gender
-      : null;
+      ? geometry.gender : null;
   const userText = buildUserText(geometry, includeRegions, sidePhoto !== null, gender);
-  const now = Date.now();
-  const keyOrder = orderedKeyIndexes(keys.length, now);
+  const keyOrder = orderedKeyIndexes(keys.length, Date.now());
+  const plan = buildAttemptPlan(FLASH_LEAD, FLASH_ALT, keyOrder);
 
-  // FLASH ONLY, NativeMode-style hedged race. Attempt order is
-  // lead key, lead key, escalation key, lead key, then the remaining
-  // healthy keys alternating lead/escalation. A new attempt joins
-  // every 6s while earlier Flash calls are still running; fast
-  // quota/dead-key/quality failures launch the next immediately.
-  // First complete Flash result wins and aborts losers. There is NO
-  // Lite fallback and a failed race fails LOUD (503 ai_unavailable).
-  const flashKeys = keyOrder.slice(0, MAX_FLASH_KEYS);
-  // 2026-12-14 repeated production probes: every full Flash
-  // model returned 503 high-demand or hung, while 3.5 Flash-Lite
-  // answered front+side vision in 2.8-10.5s. Automation owns the
-  // structure base and AI movement is capped, so reliability
-  // wins: Lite leads, full Flash escalates if Lite fails.
-  // One model only in the race. Racing different models made
-  // the winner a lottery and repeated identical probes swung
-  // wildly. Distinct keys still rescue quota/dead-key failures.
-  const modelOrder = Array.from({ length: MAX_FLASH_KEYS }, () => FLASH_LEAD);
-  const race = await hedgedAttempts(
-    flashKeys.map((ki, i) => ({
-      keyIndex: ki,
-      model: modelOrder[i] ?? FLASH_LEAD,
-      run: async (signal: AbortSignal) => {
-        const remaining = deadline - Date.now();
-        if (remaining < 1_000) {
-          return {
-            ok: false as const,
-            quota: false,
-            fatal: false,
-            timedOut: true,
-            error: "deadline reached",
-          };
-        }
-        const attempt = await tryAttempt(
-          modelOrder[i] ?? FLASH_LEAD,
-          keys[ki],
-          photo,
-          mimeType,
-          userText,
-          includeRegions,
-          Math.min(ATTEMPT_TIMEOUT_MS, remaining),
-          sidePhoto,
-          signal
-        );
-        return attempt.ok
-          ? { ok: true as const, value: attempt }
-          : {
-              ok: false as const,
-              quota: attempt.quota,
-              fatal: attempt.fatal,
-              timedOut: attempt.timedOut,
-              error: attempt.error,
-            };
-      },
-    })),
-    {
-      staggerMs: HEDGE_STAGGER_MS,
-      deadline,
-      onFailure: (attempt, failure) => {
-        if (failure.quota) {
-          keyCooldowns.set(attempt.keyIndex, Date.now() + KEY_COOLDOWN_MS);
-        } else if (failure.fatal) {
-          keyCooldowns.set(
-            attempt.keyIndex,
-            Date.now() + KEY_DEAD_COOLDOWN_MS
-          );
-        }
-      },
-    }
+  // Model budget starts now, after auth + body: those stages
+  // never steal provider time. Still capped inside maxDuration.
+  const modelDeadline = Math.min(
+    Date.now() + MODEL_BUDGET_MS,
+    startedAt + FUNCTION_BUDGET_MS
   );
+  logScan({
+    scanRequestId, stage: "start", authMs: ent.authMs, bodyMs,
+    frontChars: photo.length, sideChars: sidePhoto?.base64.length ?? 0,
+    includeRegions, isPro, plan: plan.map((a) => a.model),
+  });
 
-  if (race.winner) {
-    const rawAttempt = race.winner.value;
-    // Strict Lite translation (prompt v7): Lite reads 15-25 points
-    // hotter than the Flash idiom the frozen calibration expects.
-    // Translate every face criterion and region through the same
-    // linear function before assembly and before returning them,
-    // so the native reassembly from these criteria matches the
-    // server exactly. Photo quality is confidence, never scored.
-    const attempt =
-      rawAttempt.model === FLASH_LEAD
-        ? {
-            ...rawAttempt,
-            criteria: calibrateLiteEntries(rawAttempt.criteria, [
-              "photoQuality",
-            ]),
-            regions: rawAttempt.regions
-              ? calibrateLiteEntries(rawAttempt.regions)
-              : null,
-          }
-        : rawAttempt;
-    const hybrid = assembleHybrid(geometry, attempt.criteria);
-    const gPart = gPartOf(geometry);
-    const aPart = aPartOf(attempt.criteria, attempt.regions);
-    return successResponse(
-      attempt.model,
-      attempt.criteria,
-      attempt.regions,
-      anchorPotential(attempt.potential, hybrid.blendedPsl),
-      hybrid,
-      gPart,
-      aPart,
-      attempt.rawMean,
-      sidePhoto !== null,
-      Date.now() - startedAt
+  const failures: { model: string; code: ScanErrorCode; error: string; latencyMs: number; finishReason: string | null }[] = [];
+  for (let i = 0; i < plan.length; i++) {
+    const step = plan[i];
+    const remaining = modelDeadline - Date.now();
+    if (remaining < 3_000) {
+      failures.push({ model: step.model, code: "deadline", error: "deadline reached", latencyMs: 0, finishReason: null });
+      break;
+    }
+    const timeoutMs = Math.min(i === 0 ? PRIMARY_TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
+    const attempt = await tryAttempt(
+      step.model, keys[step.keyIndex], photo, mimeType, userText,
+      includeRegions, timeoutMs, sidePhoto
     );
+    logScan({
+      scanRequestId, stage: "attempt", attempt: i + 1, model: step.model,
+      keyIndex: step.keyIndex, ok: attempt.ok, latencyMs: attempt.latencyMs,
+      ...(attempt.ok
+        ? { finishReason: attempt.finishReason, usage: attempt.usage }
+        : { code: attempt.code, error: attempt.error, finishReason: attempt.finishReason }),
+    });
+    if (attempt.ok) {
+      const calibratedAttempt =
+        attempt.model === FLASH_LEAD
+          ? {
+              ...attempt,
+              criteria: calibrateLiteEntries(attempt.criteria, ["photoQuality"]),
+              regions: attempt.regions ? calibrateLiteEntries(attempt.regions) : null,
+            }
+          : attempt;
+      const hybrid = assembleHybrid(geometry, calibratedAttempt.criteria);
+      const responseBody = successBody(
+        calibratedAttempt.model, calibratedAttempt.criteria,
+        calibratedAttempt.regions,
+        anchorPotential(calibratedAttempt.potential, hybrid.blendedPsl),
+        hybrid, gPartOf(geometry),
+        aPartOf(calibratedAttempt.criteria, calibratedAttempt.regions),
+        calibratedAttempt.rawMean, sidePhoto !== null,
+        Date.now() - startedAt,
+        { scanRequestId, attempts: i + 1, finishReason: attempt.finishReason, usage: attempt.usage }
+      );
+      for (const key of idemKeys) idempotencySet(key, responseBody);
+      logScan({ scanRequestId, stage: "success", model: attempt.model, attempts: i + 1, latencyMs: Date.now() - startedAt });
+      return { status: 200, body: responseBody };
+    }
+    failures.push({ model: step.model, code: attempt.code, error: attempt.error, latencyMs: attempt.latencyMs, finishReason: attempt.finishReason });
+    if (attempt.quota) keyCooldowns.set(step.keyIndex, Date.now() + KEY_COOLDOWN_MS);
+    if (attempt.fatal) keyCooldowns.set(step.keyIndex, Date.now() + KEY_DEAD_COOLDOWN_MS);
   }
 
-  console.error("[score-ai] all attempts failed", {
-    started: race.started,
-    failures: race.failures.map(({ attempt, failure }) => ({
-      model: attempt.model,
-      keyIndex: attempt.keyIndex,
-      error: failure.error,
-      quota: Boolean(failure.quota),
-      fatal: Boolean(failure.fatal),
-      timedOut: Boolean(failure.timedOut),
-    })),
-    includeRegions,
-    hasSide: sidePhoto !== null,
-    photoChars: photo.length,
-    sideChars: sidePhoto?.base64.length ?? 0,
-    latencyMs: Date.now() - startedAt,
-  });
-  const sawFlashQuota = race.failures.some(({ failure }) => failure.quota);
-  const lastError =
-    race.failures.at(-1)?.failure.error ?? "deadline reached";
-  return NextResponse.json(
-    {
+  const last = failures.at(-1);
+  logScan({ scanRequestId, stage: "failed", failures, latencyMs: Date.now() - startedAt });
+  return {
+    status: 503,
+    body: {
       ok: false,
       error: "ai_unavailable",
-      detail: sawFlashQuota
-        ? `flash quota exhausted on every key tried (${lastError})`
-        : lastError,
+      code: last?.code ?? "deadline",
+      detail: last ? `${last.code}: ${last.error}` : "deadline reached",
+      scanRequestId,
+      attempts: failures.length,
     },
-    { status: 503 }
-  );
+  };
 }
 
-function successResponse(
+function successBody(
   model: string,
   criteria: Criteria,
   regions: Regions | null,
@@ -1459,9 +1613,15 @@ function successResponse(
   aPart: number | null,
   rawMean: number | null,
   sidePhotoUsed: boolean,
-  latencyMs: number
-) {
-  return NextResponse.json({
+  latencyMs: number,
+  meta: {
+    scanRequestId: string;
+    attempts: number;
+    finishReason: string | null;
+    usage: { input: number | null; output: number | null; thinking: number | null };
+  }
+): Record<string, unknown> {
+  return {
     ok: true,
     model,
     // Which prompt scored this photo — provenance, and the deploy
@@ -1487,5 +1647,9 @@ function successResponse(
     rawMean,
     recenterShift: RECENTER_SHIFT,
     latencyMs,
-  });
+    scanRequestId: meta.scanRequestId,
+    attempts: meta.attempts,
+    finishReason: meta.finishReason,
+    usage: meta.usage,
+  };
 }
