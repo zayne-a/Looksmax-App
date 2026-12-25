@@ -31,7 +31,7 @@ interface Control {
   domains: { host: string; role: string; state: string; ssl: string; dns: { registered: boolean | null; nameservers: number | null } | null }[];
   links: { label: string; group: string; url: string; status: number | null; ms: number; ok: boolean }[];
   theme: {
-    active: { preset: string; version: number };
+    active: { preset: string; version: number; primary?: "dark" | "light"; toggleEnabled?: boolean };
     presets: { id: string; name: string; mood: string; swatches: string[] }[];
   };
   siteContent: {
@@ -751,8 +751,33 @@ function ControlCentre({ token }: { token: string }) {
                 );
               })}
             </div>
+            <div style={{ ...panel, marginTop: 12 }}>
+              <b>Primary homepage theme</b>
+              <p style={{ color: C.muted, fontSize: 13 }}>
+                Visitors land on the primary theme. Default is the dark app theme.
+                When the visitor toggle is enabled, their own sun/moon choice persists and overrides the primary for them.
+                When disabled, the header button hides and everyone gets the primary theme.
+              </p>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 10 }}>
+                <button disabled={busy !== null || (data.theme.active.primary ?? "dark") === "dark"}
+                  onClick={() => void act("theme", { action: "setTheme", primary: "dark" })}
+                  style={{ ...ghostBtn, borderColor: (data.theme.active.primary ?? "dark") === "dark" ? C.mint : C.border }}>
+                  {(data.theme.active.primary ?? "dark") === "dark" ? "Primary: Dark app theme" : "Make dark primary"}
+                </button>
+                <button disabled={busy !== null || data.theme.active.primary === "light"}
+                  onClick={() => void act("theme", { action: "setTheme", primary: "light" })}
+                  style={{ ...ghostBtn, borderColor: data.theme.active.primary === "light" ? C.mint : C.border }}>
+                  {data.theme.active.primary === "light" ? "Primary: Light" : "Make light primary"}
+                </button>
+                <button disabled={busy !== null}
+                  onClick={() => void act("theme", { action: "setTheme", toggleEnabled: data.theme.active.toggleEnabled === false })}
+                  style={{ ...ghostBtn, borderColor: data.theme.active.toggleEnabled !== false ? C.mint : C.border }}>
+                  Visitor toggle: {data.theme.active.toggleEnabled !== false ? "Enabled" : "Disabled"}
+                </button>
+              </div>
+            </div>
             <p style={{ color: C.muted, fontSize: 12, marginTop: 14 }}>
-              Rollback is one tap: apply Warm Mint, the original look. Future themes arrive as new preset cards here.
+              Rollback is one tap: apply App Theme, the primary look. Future themes arrive as new preset cards here.
             </p>
           </>
         )}

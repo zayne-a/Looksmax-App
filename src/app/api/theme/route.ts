@@ -12,6 +12,8 @@ export async function GET() {
   await connection();
   let preset = themeById(null);
   let version = 1;
+  let primary: "dark" | "light" = "dark";
+  let toggleEnabled = true;
   try {
     const admin = serviceClient();
     if (admin) {
@@ -24,12 +26,14 @@ export async function GET() {
       const cfg = resolveThemeConfig(data?.value ?? null);
       preset = themeById(cfg.preset);
       version = cfg.version;
+      primary = cfg.primary;
+      toggleEnabled = cfg.toggleEnabled;
     }
   } catch {
     // Default theme stands.
   }
   return NextResponse.json(
-    { preset: preset.id, name: preset.name, version, vars: preset.vars },
+    { preset: preset.id, name: preset.name, version, primary, toggleEnabled, vars: preset.vars },
     {
       headers: {
         "Cache-Control": "public, s-maxage=30, stale-while-revalidate=300",

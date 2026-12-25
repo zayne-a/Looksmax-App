@@ -341,12 +341,17 @@ export async function POST(req: Request) {
 
   if (action === "setTheme") {
     const preset = themeById(body.preset);
-    if (body.preset !== preset.id)
+    if (body.preset !== undefined && body.preset !== preset.id)
       return NextResponse.json({ error: "Unknown theme preset" }, { status: 400 });
     const { data: currentRow } = await auth.admin
       .from("app_settings").select("value").eq("key", "site_theme").maybeSingle();
     const current = resolveThemeConfig(currentRow?.value ?? null);
-    const next = { preset: preset.id, version: current.version + 1 };
+    const next = {
+      preset: typeof body.preset === "string" ? preset.id : current.preset,
+      version: current.version + 1,
+      primary: body.primary === "light" || body.primary === "dark" ? body.primary : current.primary,
+      toggleEnabled: typeof body.toggleEnabled === "boolean" ? body.toggleEnabled : current.toggleEnabled,
+    };
     const { data: caller } = await auth.admin
       .from("profiles").select("email").eq("id", auth.userId).single();
     const { error } = await auth.admin.from("app_settings").upsert(

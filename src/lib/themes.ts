@@ -20,15 +20,15 @@ const base = {
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: "warm-mint",
-    name: "Warm Mint",
-    mood: "Current MewMax look. Warm ink, mint accent, editorial serif.",
+    name: "App Theme",
+    mood: "Primary MewMax look. Dark green black, mint, coral and yellow.",
     vars: {
       ...base,
-      "--color-ink": "#16130f", "--color-ink-2": "#1d1914",
-      "--color-ink-3": "#262019", "--color-ink-4": "#322a20",
-      "--color-gold": "#74b89b", "--color-gold-soft": "#a8d8c2",
-      "--color-gold-deep": "#5da88c", "--color-bone": "#f3ede2",
-      "--color-muted": "#b3a894",
+      "--color-ink": "#06110d", "--color-ink-2": "#0c1d15",
+      "--color-ink-3": "#12291d", "--color-ink-4": "#1d3a2b",
+      "--color-gold": "#5ee8b0", "--color-gold-soft": "#b9f5d0",
+      "--color-gold-deep": "#1d7a4d", "--color-bone": "#f2fff7",
+      "--color-muted": "#a9c2b3",
       "--font-display": "var(--font-archivo), Georgia, serif",
     },
   },
@@ -113,13 +113,24 @@ export function themeById(id: unknown): ThemePreset {
   );
 }
 
-export function resolveThemeConfig(raw: unknown): { preset: string; version: number } {
+export interface ThemeConfig {
+  preset: string;
+  version: number;
+  /** Primary homepage theme visitors land on (Zayne, 2026-12-25). */
+  primary: "dark" | "light";
+  /** Visitor sun/moon toggle in the header. */
+  toggleEnabled: boolean;
+}
+
+export function resolveThemeConfig(raw: unknown): ThemeConfig {
   if (typeof raw === "object" && raw !== null) {
     const r = raw as Record<string, unknown>;
     return {
       preset: themeById(r.preset).id,
       version: typeof r.version === "number" ? r.version : 1,
+      primary: r.primary === "light" ? "light" : "dark",
+      toggleEnabled: r.toggleEnabled !== false,
     };
   }
-  return { preset: DEFAULT_THEME_ID, version: 1 };
+  return { preset: DEFAULT_THEME_ID, version: 1, primary: "dark", toggleEnabled: true };
 }

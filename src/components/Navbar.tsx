@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ThemeToggle from "@/components/ThemeToggle";
 const links=[
  {href:"/how-the-scan-works",label:"The scan"},
  {href:"/guides",label:"Guides"},
@@ -16,9 +17,9 @@ const learnLinks=[
 export default function Navbar(){
  return(<header className="sticky top-0 z-50 border-b border-white/10 bg-ink/90 backdrop-blur-xl">
   <div className="mx-auto max-w-7xl px-5 sm:px-8">
-   <div className="flex items-center justify-between gap-4 py-4">
+   <div className="flex items-center justify-between gap-3 py-3">
     <Link href="/" className="flex items-center gap-2.5 font-display text-xl font-semibold tracking-tight" aria-label="MewMax home">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/logo.svg" alt="" width={34} height={34} className="h-[34px] w-[34px] rounded-[9px]" /><span>Mew<span className="text-gold">Max</span></span></Link>
-    <nav className="hidden items-center gap-7 text-sm font-medium text-muted lg:flex">
+    <nav className="hidden items-center gap-5 text-sm font-medium text-muted lg:flex">
      <Link href="/how-the-scan-works" className="transition hover:text-bone">The scan</Link>
      <span className="group relative">
       <Link href="/learn" className="font-bold text-gold transition hover:text-bone">Learn PSL</Link>
@@ -29,8 +30,10 @@ export default function Navbar(){
       </span>
      </span>
      {links.slice(1).map(l=>(<Link key={l.href} href={l.href} className="transition hover:text-bone">{l.label}</Link>))}
+     <Link href="/#creators" className="transition hover:text-bone">Creators</Link>
     </nav>
-    <div className="flex items-center gap-4 text-sm font-medium text-muted">
+    <div className="flex items-center gap-3 text-sm font-medium text-muted">
+     <ThemeToggle />
      <Link href="/#app" className="btn-gold rounded-full px-5 py-2.5 text-sm font-semibold">Get the app</Link>
     </div>
    </div>

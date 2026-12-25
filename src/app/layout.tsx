@@ -81,6 +81,12 @@ export default function RootLayout({
           }}
         />
         <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var c=JSON.parse(localStorage.getItem('mewmax-theme-config')||'{}');var v=localStorage.getItem('mewmax-site-theme');var e=c.toggleEnabled!==false&&(v==='light'||v==='dark')?v:(c.primary==='light'?'light':'dark');if(e==='light')document.body.classList.add('light')}catch(e){}",
+          }}
+        />
+        <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
         />
