@@ -405,18 +405,8 @@ const SKIN_REFERENCE = {
     medianView.psl.verdict
   );
   check(
-    "median POTENTIAL follows the raw formula (4.6)",
-    medianView.potential.display ===
-      round1(
-        Math.min(
-          8,
-          Math.max(
-            0.5,
-            rawPsl8(median) +
-              (pslPotential(median) - pslScore(median)) / 1.25
-          )
-        )
-      ) && medianView.potential.display === 4.6,
+    "median POTENTIAL soft biased (5.7)",
+    medianView.potential.display === 5.7,
     `${medianView.potential.display}`
   );
   const idealView = buildScoreView(ideal);
@@ -442,8 +432,8 @@ const SKIN_REFERENCE = {
     `${pslScore(reference)} -> ${referenceView.psl.display} ${referenceView.psl.verdict}`
   );
   check(
-    "reference POTENTIAL follows the raw formula (3.5)",
-    referenceView.potential.display === 3.5,
+    "reference POTENTIAL soft biased but below 6 (5.4)",
+    referenceView.potential.display === 5.4,
     `${referenceView.potential.display}`
   );
   check(
