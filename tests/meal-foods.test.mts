@@ -31,6 +31,8 @@ check("database has ~70+ unique foods with sane per-100 values", () => {
     assert.ok(p.proteinG >= 0 && p.proteinG <= 100, f.key);
     assert.ok(p.carbsG >= 0 && p.carbsG <= 100, f.key);
     assert.ok(p.fatG >= 0 && p.fatG <= 100, f.key);
+    assert.ok(p.fibreG >= 0 && p.fibreG <= 100, `${f.key} fibre ${p.fibreG}`);
+    assert.ok(p.fibreG <= p.carbsG + 0.1, `${f.key} fibre exceeds carbs`);
     assert.ok(p.sodiumMg >= 0 && p.sodiumMg <= 40000, f.key);
     assert.ok(f.typicalServingG > 0, f.key);
   }
@@ -43,12 +45,15 @@ check("nutrientsForGrams scales linearly and rounds", () => {
   assert.strictEqual(n.proteinG, 62);
   assert.strictEqual(n.sodiumMg, 148);
   assert.deepStrictEqual(nutrientsForGrams(chicken.per100, 0), {
-    kcal: 0, proteinG: 0, carbsG: 0, fatG: 0, sodiumMg: 0,
+    kcal: 0, proteinG: 0, carbsG: 0, fatG: 0, fibreG: 0, sodiumMg: 0,
   });
+  // Fibre scales like every other nutrient (lentils 7.9g/100g).
+  const lentils = MEAL_FOODS.find((f) => f.key === "lentils_dal_cooked");
+  assert.strictEqual(nutrientsForGrams(lentils.per100, 200).fibreG, 15.8);
 });
 
 check("per100FromServing inverts nutrientsForGrams", () => {
-  const perServing = { kcal: 250, proteinG: 20, carbsG: 30, fatG: 5, sodiumMg: 400 };
+  const perServing = { kcal: 250, proteinG: 20, carbsG: 30, fatG: 5, fibreG: 4, sodiumMg: 400 };
   const per100 = per100FromServing(perServing, 50);
   assert.strictEqual(per100.kcal, 500);
   assert.strictEqual(per100.proteinG, 40);
@@ -96,8 +101,26 @@ check("computeMeal totals are the deterministic sum of ranges", () => {
   assert.ok(meal.totals.low.kcal < meal.totals.estimate.kcal);
   assert.ok(meal.totals.high.kcal > meal.totals.estimate.kcal);
   assert.ok(meal.totals.estimate.proteinG > 50);
+  // Fibre in item nutrients and totals (rice 0.4g/100g x 200g = 0.8).
+  assert.strictEqual(meal.items[1].nutrients.estimate.fibreG, 0.8);
+  assert.strictEqual(meal.totals.estimate.fibreG, 0.8);
+  assert.ok(meal.totals.high.fibreG >= meal.totals.estimate.fibreG);
   // Repeatability: identical input, identical output.
   assert.deepStrictEqual(computeMeal(items), meal);
+});
+
+check("portionConfidence: AI figure kept, else derived from range width", () => {
+  const { items } = validateMealItems([
+    { foodKey: "egg_whole", gramsLow: 45, gramsEstimate: 50, gramsHigh: 55, confidence: 0.95, portionConfidence: 0.9 },
+    { foodKey: "biryani", gramsLow: 150, gramsEstimate: 300, gramsHigh: 450, confidence: 0.8 },
+    { foodKey: "banana", gramsEstimate: 118 },
+    { foodKey: "apple", gramsLow: 170, gramsEstimate: 180, gramsHigh: 190, portionConfidence: 7 },
+  ]);
+  assert.strictEqual(items[0].portionConfidence, 0.9); // AI-stated, kept
+  assert.ok(items[1].portionConfidence < 0.5, `wide range ${items[1].portionConfidence}`);
+  assert.strictEqual(items[2].portionConfidence, 0.85); // zero width, capped
+  assert.strictEqual(items[3].portionConfidence, 1); // clamped
+  for (const i of items) assert.ok(i.portionConfidence >= 0 && i.portionConfidence <= 1);
 });
 
 check("isMealFoodKey", () => {
@@ -110,7 +133,7 @@ check("isMealFoodKey", () => {
 check("meal summary parse + format round-trip", () => {
   const stored = JSON.stringify({
     day: "2026-12-14", meals: 3, kcal: 2140, kcalLow: 1900, kcalHigh: 2400,
-    proteinG: 152.4, carbsG: 210, fatG: 68, sodiumMg: 2300,
+    proteinG: 152.4, carbsG: 210, fatG: 68, fibreG: 24.5, sodiumMg: 2300,
     items: ["Chicken breast", "White rice"],
   });
   const s = parseMealSummary(stored);
@@ -120,6 +143,8 @@ check("meal summary parse + format round-trip", () => {
   assert.ok(line.includes("Meal log 2026-12-14: 3 meals"));
   assert.ok(line.includes("range 1900-2400"));
   assert.ok(line.includes("protein 152.4g"));
+  assert.strictEqual(s.fibreG, 24.5);
+  assert.ok(line.includes("fibre 24.5g"));
   assert.strictEqual(parseMealSummary("not json"), null);
   assert.strictEqual(parseMealSummary({ meals: 1 }), null); // no kcal/protein
   assert.strictEqual(parseMealSummary(null), null);
