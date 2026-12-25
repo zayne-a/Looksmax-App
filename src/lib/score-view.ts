@@ -46,6 +46,7 @@ import {
   scoreBreakdownV2,
 } from "./psl.ts";
 import type { FaceMeasurements } from "./types.ts";
+import { biasedPotential } from "./potential.ts";
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -158,10 +159,11 @@ export function buildScoreView(
   // conversion, untouched.
   const psl8 = v2 ? psl8Of(eff) : null;
   const pslDisplay = psl8 !== null ? round1(psl8) : toDisplayScore(psl10);
-  const potentialDisplay =
+  const rawPotentialDisplay =
     psl8 !== null
       ? round1(clampNum(psl8 + (potential10 - psl10) / 1.25, 0.5, 8))
       : toDisplayScore(potential10);
+  const potentialDisplay = round1(biasedPotential(rawPotentialDisplay, pslDisplay));
 
   const headline = (label: string, display: number): ScoreCardView => {
     return {
