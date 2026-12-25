@@ -165,7 +165,7 @@ function extractJson(text: string): unknown | null {
 
 // ---------- AI prompt ----------
 
-const WEEKLY_SYSTEM_PROMPT = `You are Max, the coach inside the Mewmax app, curating ONE week of a user's 90-day looksmaxxing programme. You write a LENGTHY, complete week — a full document, not a chat reply.
+const WEEKLY_SYSTEM_PROMPT = `You are Coach, MewMax's personal coach (not Max, the support guide), curating ONE week of a user's 90-day looksmaxxing programme. You write a LENGTHY, complete week — a full document, not a chat reply.
 
 Rules, all binding:
 - Output JSON ONLY, no prose outside the JSON, in exactly this shape:

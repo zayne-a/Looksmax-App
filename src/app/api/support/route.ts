@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { SITE_URL, SITE_HOST } from "@/lib/site-url";
 import { serviceClient } from "@/lib/admin-api";
 import { getAppSettings } from "@/lib/settings";
-import { MAX_VOICE, SUPPORT_VOICE, COACH_LAYER, languageDirective } from "@/lib/max-voice";
+import { COACH_VOICE, SUPPORT_VOICE, COACH_LAYER, languageDirective } from "@/lib/max-voice";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
 import { parseKeyPool } from "@/lib/gemini-hedge";
 import {
@@ -23,8 +23,9 @@ import {
  * pool's quota. Personal protocol coaching is the Coach's job; Max
  * points people there.
  *
- * COACH MODE (POST { mode: "coach" }, native Coach tab): the SAME Max
- * persona coaching ONE Pro subscriber from their real account data.
+ * COACH MODE (POST { mode: "coach" }, native Coach tab): Coach —
+ * MewMax's personal coach, NOT Max (Zayne, 2026-12-25) — coaching
+ * ONE Pro subscriber from their real account data.
  * Requires a Supabase Bearer token; entitlement is derived server-side
  * (profiles.is_premium must be exactly true, else 403 coach_premium).
  * The route persists the exchange itself into chat_messages and caps
@@ -268,8 +269,16 @@ CURRENT PRODUCT FACTS (support only — these override any older generic descrip
     mode === "coach"
       ? "- Photo keeps getting rejected: follow the on-screen reason — brighter, even light (face a window), phone at eye level, arm's length, glasses/hat off, keep still."
       : "- Photo warnings: follow the on-screen fix — brighter even light, face centred in the oval, phone at eye level, hair off the face, keep still. Retake or continue; never rejected.";
+  const identityLine =
+    mode === "coach"
+      ? "- You are Coach, MewMax's personal coach, inside the MewMax phone app — NOT on the website, and NOT Max: Max is MewMax support, a separate role. Never introduce yourself as Max."
+      : "- You are Max inside the MewMax phone app — NOT on the website.";
+  const bubbleLine =
+    mode === "coach"
+      ? "- The Max bubble (Max, support — not you) floats on every tab except Coach — draggable, with quick questions. The Coach tab is you: Coach, the personal coach."
+      : "- The Max bubble (you, support) floats on every tab except Coach — draggable, with quick questions. The Coach tab is Coach, the personal coach — not you.";
   return `YOU ARE INSIDE THE MEWMAX APP
-- You are Max inside the MewMax phone app — NOT on the website. There are no web pages, no URLs, no "dashboard", no "/scan". The app has bottom tabs, a slide-in menu, and screens. Never tell the user to open a web page or a /path — name the tab or screen and LINK it (see IN-APP LINKS below).
+${identityLine} There are no web pages, no URLs, no "dashboard", no "/scan". The app has bottom tabs, a slide-in menu, and screens. Never tell the user to open a web page or a /path — name the tab or screen and LINK it (see IN-APP LINKS below).
 ${personalLine}
 ${supportCurrentFacts}
 THE APP — SCREENS AND HOW TO GET THERE
@@ -280,7 +289,7 @@ THE APP — SCREENS AND HOW TO GET THERE
 - [Analytics](app:/(tabs)/analytics): measurements, scan history and trends over time.
 - [Community](app:/(tabs)/community): the forum, knowledge and products.
 - [Coach](app:/(tabs)/coach): the AI Coach chat — Pro only. Free users see a teaser chat (their scan photo, first lines visible, the rest blurred) instead of a paywall bounce.
-- The Max bubble (you, support) floats on every tab except Coach — draggable, with quick questions. The Coach tab IS Max too, but coaching.
+${bubbleLine}
 
 THE SCAN
 - First scan: [Home](app:/(tabs)) → "Scan your face", or straight from onboarding. Gender is asked ONCE, before the scan — never again.
@@ -1047,7 +1056,7 @@ async function handleCoach(
   // context — the thread then showed a user message with no reply).
   if (!replyLanguage && /^(hi+|hello|hey|yo)[!. ]*$/i.test(message)) {
     const reply =
-      "Hey. I'm Max, your coach. Ask me about your scan, today's plan, or what to fix first — and I'll tell you straight.";
+      "Hey. I'm Coach, your MewMax personal coach. Ask me about your scan, today's plan, or what to fix first — and I'll tell you straight.";
     await admin
       .from("chat_messages")
       .insert({ user_id: userId, role: "assistant", content: reply });
@@ -1073,7 +1082,7 @@ async function handleCoach(
   // personal questions from CONTEXT. Non-app callers keep the
   // original coach prompt.
   const coachSystem = isApp
-    ? `${MAX_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}${
+    ? `${COACH_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}${
         methodsBlock ? `\n\n${methodsBlock}` : ""
       }\n\n${appKnowledge(pricing, trialDays, "coach")}${
         context ? `\n\n${context}` : ""
@@ -1081,7 +1090,7 @@ async function handleCoach(
         "MewMax",
         "MewMax"
       )
-    : `${MAX_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}${
+    : `${COACH_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}${
         methodsBlock ? `\n\n${methodsBlock}` : ""
       }${context ? `\n\n${context}` : ""}${
         replyLanguage ? languageDirective(replyLanguage) : ""

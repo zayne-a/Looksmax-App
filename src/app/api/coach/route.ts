@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { fallbackConfigured, openFallbackStream } from "@/lib/ai-providers";
 import { parseKeyPool } from "@/lib/gemini-hedge";
-import { MAX_VOICE, COACH_LAYER } from "@/lib/max-voice";
+import { COACH_VOICE, COACH_LAYER } from "@/lib/max-voice";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
 import {
   buildCoachProgressRecord,
@@ -236,16 +236,17 @@ async function buildContext(
 }
 
 /**
- * The web Coach speaks with the SAME Max voice as everywhere else.
+ * The web Coach speaks with the Coach voice — Coach is MewMax's
+ * personal coach, NOT Max the support guide (Zayne, 2026-12-25).
  * This route used to keep its own plain prompt ("no headers, plain
  * formatting, end with 'From your plan:'") — so the website coach
- * never sounded like Max even after the persona unification; Zayne
+ * never sounded like Coach even after the persona unification; Zayne
  * caught the drift on 2026-10-22. Voice + coaching layer come from
  * the one shared source (src/lib/max-voice.ts); only the extras that
  * belong to this surface live here. The old "From your plan:" closer
  * is superseded by the layer's NEXT MOVE: label.
  */
-const SYSTEM_PROMPT = `${MAX_VOICE}
+const SYSTEM_PROMPT = `${COACH_VOICE}
 
 ${COACH_LAYER}
 
