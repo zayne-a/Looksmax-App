@@ -195,17 +195,20 @@ function thinkingLevelFor(model: string): "minimal" | "low" {
 // per scan request, sequential, different models. The old 8-key
 // same-model hedged race burned free quota, amplified one slow
 // scan into many failures, and repeated model-level 503s across
-// keys. Primary is the calibrated Lite lead; fallback is Flash
-// Preview, which answered vision in 6-9s in the 14 Dec probe.
-// Fallback criteria are NOT Lite-translated (different idiom);
-// the model used is returned and logged on every response.
-const PRIMARY_TIMEOUT_MS = 25_000;
-const FALLBACK_TIMEOUT_MS = 20_000;
+// keys. Lite leads in BOTH engines: it is the only model that
+// answered reliably at phone payload size (14 Dec 5/5 in 4-7s;
+// 25 Dec full-AI probes: Preview 503s and 12-23s successes, Lite
+// fallback rescued the failures). Flash Preview is the one
+// fallback. Both models have full-AI calibration maps, and Lite
+// criteria are translated; the model used is returned and logged
+// on every response.
+const PRIMARY_TIMEOUT_MS = 20_000;
+const FALLBACK_TIMEOUT_MS = 18_000;
 // Model deadline starts AFTER auth + body parse, so Supabase or
 // upload time never steals provider time. Capped so the function
 // still answers inside maxDuration.
-const MODEL_BUDGET_MS = 50_000;
-const FUNCTION_BUDGET_MS = 56_000;
+const MODEL_BUDGET_MS = 42_000;
+const FUNCTION_BUDGET_MS = 50_000;
 const KEY_COOLDOWN_MS = 60_000;
 // v6 speed pass: a 403 is a dead/revoked key — rest it far longer
 // than a quota cooldown so later requests stop wasting attempts
@@ -1802,9 +1805,9 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
   const keyOrder = args.paidKeyConfigured
     ? [0, ...rotated.filter((i) => i !== 0)]
     : rotated;
-  const plan = fullAi
-    ? buildAttemptPlan(FLASH_ALT, FLASH_LEAD, keyOrder)
-    : buildAttemptPlan(FLASH_LEAD, FLASH_ALT, keyOrder);
+  // Lite leads even for complete AI (see reliability policy
+  // above): Preview-first made scans late or failed on 503s.
+  const plan = buildAttemptPlan(FLASH_LEAD, FLASH_ALT, keyOrder);
 
   // Model budget starts now, after auth + body: those stages
   // never steal provider time. Still capped inside maxDuration.
