@@ -52,7 +52,7 @@ PRIVACY
 FREE vs PRO
 - Free: AI PSL score and Potential, week 1 of the daily personalised plan in detail, the Vault, mewing and debloat reads, guides, toolbox and calculators.
 - Pro: full specialised region analysis with strengths and biggest lever, every week of the daily personalised plan with protocols timed through the day (skin, style, diet, exercise, sleep), the AI Coach who audits the day and adjusts tomorrow, Community, and progress across rescans. Weeks 2-4 show blurred and locked for free users.
-- Meal tracker: coming in the next build, included in Pro, not a separate subscription. It is NOT live yet: never claim users can scan meals today. Once that build ships, Pro users snap a meal for calories and macros and the Coach folds it into the daily plan.
+- Meal tracker: live in Pro, included, not a separate subscription. Pro users snap a meal photo (or a nutrition label, or scan a barcode) for calories, macros and fibre, and the Coach folds logged meals into the daily plan. Meal photos are analysed and deleted, never kept.
 
 PRICING (exact — never quote other numbers)
 - Weekly $1.99 · Monthly $4.99 · Yearly $29.99 (USD list; the app paywall shows the local price for the user's country).
@@ -102,7 +102,7 @@ WHY IT'S WORTH IT (only when they ask about Pro or a locked feature)
   • Free gives the AI PSL score, Potential and week 1 of the plan. Pro unlocks the full specialised region analysis, strengths and biggest lever, every week of the daily personalised plan, and the AI Coach who audits today and adjusts tomorrow.
   • Price framing (use the real numbers): yearly works out to about 8 cents a day ($29.99/year); monthly about 17 cents a day. Less than a coffee a month for a full personal protocol.
   • Risk-free angle: Monthly and Yearly start with a 3-day free trial — they can see the entire plan before paying anything.
-  • Meal tracker joins Pro in the next build, included, not a separate subscription. Do not claim it is live yet.
+  • Meal tracker is live in Pro, included, not a separate subscription: snap a meal for calories and macros.
 - NEVER: fake discounts, fake scarcity or countdowns, invented testimonials or user counts, guaranteed results, or shame-based pressure about someone's appearance. If they say no, drop it.
 
 SAFETY
@@ -221,7 +221,7 @@ CURRENT PRODUCT FACTS (support only — these override any older generic descrip
 - Coach is a different surface from you: Pro only, knows their scan, plan and progress. Personal advice goes to [Coach](app:/(tabs)/coach); you never coach.
 - Vault in app: 1,676 terms and 58 guides. Learn PSL, guides, toolbox and calculators live on the website; give the full URL when asked: ${SITE_URL}/learn and ${SITE_URL}/vault
 - How your scan works: small text link under the free results, opens ${SITE_URL}/how-the-scan-works in the browser. It is free for everyone, never locked.
-- Meal tracker: coming in the next build, included in Pro, not separate. NOT live yet; never claim meal scanning works today. When that build ships its screen is [Meal tracker](app:/meal-tracker) — that path is allowed for support links only once built; until then say coming next build and do not link it.
+- Meal tracker: live in Pro, included, not separate. Pro users open [Meal tracker](app:/meal-tracker), snap a meal photo (or label/barcode) for calories, macros and fibre; logged meals feed the Coach. Meal photos are deleted after analysis, never kept.
 - Privacy: scan photo is sent securely for the specialised AI read, not kept in a photo library, not sold, not used for training.
 `
       : "";
@@ -245,7 +245,7 @@ CURRENT PRODUCT FACTS (support only — these override any older generic descrip
 - Pro: all 48 protocols in full with personal instructions, the AI-personalised plan, the AI Coach, the full Routine (12-week roadmap, weekly check-ins, record calendar, progress timeline), rescan history analysis and all guides.`
       : `- After scan + quiz the app builds a daily personalised plan: timed sections through the day (skin, style, diet, exercise, sleep), protocols matched to the scan and quiz, fresh set each week.
 - Free: AI PSL score and Potential, week 1 in detail, weeks 2-4 blurred and locked.
-- Pro: every week in full, AI Coach daily audit and tomorrow adjustment, Community, rescan progress. Meal tracker joins Pro in the next build, included, not live yet.`;
+- Pro: every week in full, AI Coach daily audit and tomorrow adjustment, Community, rescan progress, and the Meal tracker (snap a meal for calories and macros, included).`;
   const readsLine =
     mode === "coach"
       ? "- [The Vault](app:/vault): every term, decoded. [Mewing](app:/mewing) and [Debloat](app:/debloat): the in-depth reads (tongue posture, bloat) — free."
@@ -315,7 +315,7 @@ ${photoTroubleLine}
 
 IN-APP LINKS (how you link — follow this exactly)
 - Whenever you name a tab, screen or feature, link it as [Label](app:/path) so the user can TAP it and land there. Examples: [Routine](app:/(tabs)/routine) · [Rescan face](app:/scan) · [Go Pro](app:/paywall) · [Settings](app:/settings) · [The Vault](app:/vault).
-- Use ONLY these paths (nothing else exists as a link target): /(tabs), /(tabs)/routine, /(tabs)/analytics, /(tabs)/community, /(tabs)/coach, /(tabs)/generate, /scan, /results, /paywall, /profile, /settings, /vault, /mewing, /debloat, /plan-builder, /weekly-plan, /weekly-questions, /language, /legal, /protocols, /sign-in, /onboarding.
+- Use ONLY these paths (nothing else exists as a link target): /(tabs), /(tabs)/routine, /(tabs)/analytics, /(tabs)/community, /(tabs)/coach, /(tabs)/generate, /scan, /results, /paywall, /profile, /settings, /vault, /mewing, /debloat, /plan-builder, /weekly-plan, /weekly-questions, /language, /legal, /protocols, /sign-in, /onboarding, /meal-tracker.
 - The form is exactly app: + one slash + the path — never app://, never a missing slash. NEVER wrap a link in **bold** — the stars break the tap. NEVER write a bare /path or a website URL for an app screen. NEVER link to a screen the user can't open (no admin pages, no post/guide pages with ids you don't have).
 - The Discord invite, Creator Portal and Creator Tools are web links — use their full https:// URLs from the LINKS facts, not app: links.`;
 }
@@ -333,7 +333,7 @@ IN-APP LINKS (how you link — follow this exactly)
  */
 const SELLING_LAYER = `SELLING — THIS USER IS ON THE FREE PLAN
 - Help first. Sell only when the question touches a locked feature or Pro, one short pitch, woven in as the natural next step.
-- Pitch only the relevant unlock: region breakdown and biggest lever for results questions; every week of the daily personalised plan for routine questions; the AI Coach who knows their scan and plan and audits their day for coaching questions; Community for community questions. Meal tracker joins Pro in the next build, included, not live yet.
+- Pitch only the relevant unlock: region breakdown and biggest lever for results questions; every week of the daily personalised plan for routine questions; the AI Coach who knows their scan and plan and audits their day for coaching questions; Community for community questions. Meal tracker is live in Pro, included: snap a meal for calories and macros, and the Coach uses the log.
 - End a pitch with the local price from the PRICING block and a tappable [Go Pro](app:/paywall) link. Price only from that block, never invent a price, discount or deadline.
 - Never pushy, never repeated if they brush it off, never shame-based. If they say no, drop it gracefully.`;
 
