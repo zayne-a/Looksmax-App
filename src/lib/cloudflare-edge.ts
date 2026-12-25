@@ -39,7 +39,7 @@ const hmac = (key: Buffer | string, s: string) => createHmac("sha256", key).upda
  *  server GETs by key, object deleted after scoring. No base64
  *  through Vercel, no 4.5MB wall, resumable on weak network. */
 export function r2PresignedUrl(opts: {
-  method: "PUT" | "GET"; key: string; expiresSeconds?: number;
+  method: "PUT" | "GET" | "DELETE"; key: string; expiresSeconds?: number;
   accountId: string; accessKeyId: string; secretAccessKey: string;
   bucket: string; now?: Date;
 }): string {
@@ -95,4 +95,120 @@ export async function verifyTurnstile(token: string | null, ip?: string, env: No
     const data = (await res.json()) as { success?: boolean };
     return data.success === true;
   } catch { return false; }
+}
+
+/** Scan object keys are issued only as
+ *  scans/<userId>/<scanRequestId>/<file>. A key is valid for a
+ *  caller only under their own user id + this scan request id,
+ *  with one safe filename segment (no traversal, no nesting). */
+export function isValidScanKey(
+  key: unknown, userId: string, scanRequestId: string
+): key is string {
+  if (typeof key !== "string" || !userId || !scanRequestId) return false;
+  const prefix = `scans/${userId}/${scanRequestId}/`;
+  if (!key.startsWith(prefix)) return false;
+  const file = key.slice(prefix.length);
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file) && !file.includes("..");
+}
+
+function r2Base(env: NodeJS.ProcessEnv) {
+  if (!cloudflareReadiness(env).r2) return null;
+  return {
+    accountId: env.CLOUDFLARE_ACCOUNT_ID!, accessKeyId: env.R2_ACCESS_KEY_ID!,
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY!, bucket: env.R2_BUCKET!,
+  };
+}
+
+export type R2FetchResult =
+  | { ok: true; base64: string; bytes: number; contentType: string | null }
+  | { ok: false; code: "r2_unavailable" | "r2_fetch_failed" | "payload_too_large"; status: number | null };
+
+/** Fetch a private R2 object as base64 with a hard byte cap and
+ *  timeout. Streams and aborts past the cap, so a hostile or
+ *  accidental huge object never lands whole in memory. */
+export async function fetchR2ObjectBase64(
+  key: string,
+  opts: {
+    env?: NodeJS.ProcessEnv; maxBytes: number; timeoutMs?: number;
+    fetchImpl?: typeof fetch;
+  }
+): Promise<R2FetchResult> {
+  const env = opts.env ?? process.env;
+  const base = r2Base(env);
+  if (!base) return { ok: false, code: "r2_unavailable", status: null };
+  const doFetch = opts.fetchImpl ?? fetch;
+  try {
+    const url = r2PresignedUrl({ ...base, method: "GET", key, expiresSeconds: 300 });
+    const res = await doFetch(url, { signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000) });
+    if (!res.ok) return { ok: false, code: "r2_fetch_failed", status: res.status };
+    const declared = Number(res.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > opts.maxBytes) {
+      return { ok: false, code: "payload_too_large", status: res.status };
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    if (res.body) {
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > opts.maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          return { ok: false, code: "payload_too_large", status: res.status };
+        }
+        chunks.push(Buffer.from(value));
+      }
+    } else {
+      const buf = Buffer.from(await res.arrayBuffer());
+      total = buf.byteLength;
+      if (total > opts.maxBytes) {
+        return { ok: false, code: "payload_too_large", status: res.status };
+      }
+      chunks.push(buf);
+    }
+    if (total === 0) return { ok: false, code: "r2_fetch_failed", status: res.status };
+    return {
+      ok: true, base64: Buffer.concat(chunks).toString("base64"),
+      bytes: total, contentType: res.headers.get("content-type"),
+    };
+  } catch {
+    return { ok: false, code: "r2_fetch_failed", status: null };
+  }
+}
+
+/** Delete a private R2 object (signed DELETE). Best-effort:
+ *  never throws; false means not configured or delete failed.
+ *  A 404 counts as deleted (already gone). */
+export async function deleteR2Object(
+  key: string,
+  opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number; fetchImpl?: typeof fetch } = {}
+): Promise<boolean> {
+  const base = r2Base(opts.env ?? process.env);
+  if (!base) return false;
+  try {
+    const url = r2PresignedUrl({ ...base, method: "DELETE", key, expiresSeconds: 300 });
+    const res = await (opts.fetchImpl ?? fetch)(url, {
+      method: "DELETE", signal: AbortSignal.timeout(opts.timeoutMs ?? 5_000),
+    });
+    return res.ok || res.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+/** Fast health payload: booleans only, no secrets, no DB probe.
+ *  scanJobsConfigured is "unknown" because proving the scan_jobs
+ *  table exists needs a DB read, which health must never wait on. */
+export function buildHealthPayload(
+  env: NodeJS.ProcessEnv = process.env, now: Date = new Date()
+) {
+  return {
+    ok: true,
+    service: "mewmax-web",
+    time: now.toISOString(),
+    cloudflare: cloudflareReadiness(env),
+    paidKeyConfigured: Boolean(env.SCORE_GEMINI_API_KEY?.trim()),
+    scanJobsConfigured: "unknown" as const,
+  };
 }
