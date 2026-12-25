@@ -6,13 +6,15 @@
 // ballpark for the plain/cooked form named — they are estimates for
 // tracking, not lab values, which is exactly why the API returns ranges.
 //
-// Sodium is milligrams per 100g; protein/carbs/fat are grams per 100g.
+// Sodium is milligrams per 100g; protein/carbs/fat/fibre are grams
+// per 100g (fibre values are the same USDA-ballpark generic figures).
 
 export interface Nutrients {
   kcal: number;
   proteinG: number;
   carbsG: number;
   fatG: number;
+  fibreG: number;
   sodiumMg: number;
 }
 
@@ -25,107 +27,107 @@ export interface MealFood {
   typicalServingG: number;
 }
 
-// [key, name, category, kcal, proteinG, carbsG, fatG, sodiumMg, servingG]
-type Row = [string, string, string, number, number, number, number, number, number];
+// [key, name, category, kcal, proteinG, carbsG, fatG, sodiumMg, fibreG, servingG]
+type Row = [string, string, string, number, number, number, number, number, number, number];
 
 const ROWS: Row[] = [
   // Proteins
-  ["chicken_breast", "Chicken breast, cooked", "protein", 165, 31, 0, 3.6, 74, 150],
-  ["chicken_thigh", "Chicken thigh with skin, cooked", "protein", 209, 26, 0, 10.9, 84, 150],
-  ["turkey_breast", "Turkey breast, cooked", "protein", 147, 30, 0, 2.1, 65, 150],
-  ["lean_beef", "Lean beef, cooked", "protein", 250, 26, 0, 15, 72, 150],
-  ["ground_beef", "Ground beef 80/20, cooked", "protein", 254, 26, 0, 17.8, 72, 150],
-  ["pork_chop", "Pork chop, cooked", "protein", 231, 27, 0, 13.6, 62, 150],
-  ["salmon", "Salmon, cooked", "protein", 208, 20, 0, 13, 59, 150],
-  ["tuna_canned", "Tuna, canned in water", "protein", 132, 28, 0, 1, 338, 145],
-  ["white_fish", "White fish (cod/tilapia), cooked", "protein", 105, 22, 0, 1.4, 78, 150],
-  ["shrimp", "Shrimp, cooked", "protein", 99, 24, 0.2, 0.3, 111, 120],
-  ["egg_whole", "Egg, whole, cooked", "protein", 155, 13, 1.1, 11, 124, 50],
-  ["egg_white", "Egg white, cooked", "protein", 52, 11, 0.7, 0.2, 166, 33],
-  ["tofu", "Tofu, firm", "protein", 144, 17, 3, 8.7, 14, 120],
-  ["tempeh", "Tempeh", "protein", 193, 19, 9, 11, 9, 100],
-  ["paneer", "Paneer", "protein", 265, 18, 3.6, 20, 18, 60],
-  ["bacon", "Bacon, cooked", "protein", 541, 37, 1.4, 42, 1717, 24],
-  ["sausage", "Pork sausage, cooked", "protein", 301, 12, 2, 27, 820, 60],
-  ["ham_deli", "Ham, deli sliced", "protein", 145, 21, 1.5, 5.5, 1203, 56],
+  ["chicken_breast", "Chicken breast, cooked", "protein", 165, 31, 0, 3.6, 74, 0, 150],
+  ["chicken_thigh", "Chicken thigh with skin, cooked", "protein", 209, 26, 0, 10.9, 84, 0, 150],
+  ["turkey_breast", "Turkey breast, cooked", "protein", 147, 30, 0, 2.1, 65, 0, 150],
+  ["lean_beef", "Lean beef, cooked", "protein", 250, 26, 0, 15, 72, 0, 150],
+  ["ground_beef", "Ground beef 80/20, cooked", "protein", 254, 26, 0, 17.8, 72, 0, 150],
+  ["pork_chop", "Pork chop, cooked", "protein", 231, 27, 0, 13.6, 62, 0, 150],
+  ["salmon", "Salmon, cooked", "protein", 208, 20, 0, 13, 59, 0, 150],
+  ["tuna_canned", "Tuna, canned in water", "protein", 132, 28, 0, 1, 338, 0, 145],
+  ["white_fish", "White fish (cod/tilapia), cooked", "protein", 105, 22, 0, 1.4, 78, 0, 150],
+  ["shrimp", "Shrimp, cooked", "protein", 99, 24, 0.2, 0.3, 111, 0, 120],
+  ["egg_whole", "Egg, whole, cooked", "protein", 155, 13, 1.1, 11, 124, 0, 50],
+  ["egg_white", "Egg white, cooked", "protein", 52, 11, 0.7, 0.2, 166, 0, 33],
+  ["tofu", "Tofu, firm", "protein", 144, 17, 3, 8.7, 14, 2.3, 120],
+  ["tempeh", "Tempeh", "protein", 193, 19, 9, 11, 9, 9, 100],
+  ["paneer", "Paneer", "protein", 265, 18, 3.6, 20, 18, 0, 60],
+  ["bacon", "Bacon, cooked", "protein", 541, 37, 1.4, 42, 1717, 0, 24],
+  ["sausage", "Pork sausage, cooked", "protein", 301, 12, 2, 27, 820, 0, 60],
+  ["ham_deli", "Ham, deli sliced", "protein", 145, 21, 1.5, 5.5, 1203, 0.5, 56],
   // Grains & breads
-  ["white_rice_cooked", "White rice, cooked", "grain", 130, 2.7, 28, 0.3, 1, 180],
-  ["brown_rice_cooked", "Brown rice, cooked", "grain", 112, 2.6, 24, 0.9, 5, 180],
-  ["biryani", "Chicken biryani", "grain", 164, 7, 22, 5.5, 380, 300],
-  ["pasta_cooked", "Pasta, cooked", "grain", 158, 5.8, 31, 0.9, 1, 200],
-  ["noodles_cooked", "Instant noodles, cooked", "grain", 190, 4, 27, 7.5, 950, 200],
-  ["oats_dry", "Oats, dry", "grain", 389, 17, 66, 6.9, 2, 40],
-  ["white_bread", "White bread", "grain", 265, 9, 49, 3.2, 491, 30],
-  ["whole_wheat_bread", "Whole wheat bread", "grain", 247, 13, 41, 3.4, 400, 30],
-  ["roti_chapati", "Roti / chapati", "grain", 297, 9, 55, 4, 200, 40],
-  ["naan", "Naan", "grain", 310, 9, 51, 7, 430, 90],
-  ["tortilla_flour", "Flour tortilla", "grain", 312, 8.5, 52, 7.5, 640, 49],
-  ["quinoa_cooked", "Quinoa, cooked", "grain", 120, 4.4, 21, 1.9, 7, 185],
-  ["corn_cooked", "Corn, cooked", "grain", 96, 3.4, 21, 1.5, 15, 150],
-  ["breakfast_cereal", "Breakfast cereal, sweetened", "grain", 390, 5, 85, 2, 450, 40],
-  ["pancakes", "Pancakes", "grain", 227, 6.4, 28, 9.7, 439, 120],
+  ["white_rice_cooked", "White rice, cooked", "grain", 130, 2.7, 28, 0.3, 1, 0.4, 180],
+  ["brown_rice_cooked", "Brown rice, cooked", "grain", 112, 2.6, 24, 0.9, 5, 1.8, 180],
+  ["biryani", "Chicken biryani", "grain", 164, 7, 22, 5.5, 380, 1.5, 300],
+  ["pasta_cooked", "Pasta, cooked", "grain", 158, 5.8, 31, 0.9, 1, 1.8, 200],
+  ["noodles_cooked", "Instant noodles, cooked", "grain", 190, 4, 27, 7.5, 950, 1.5, 200],
+  ["oats_dry", "Oats, dry", "grain", 389, 17, 66, 6.9, 2, 10.6, 40],
+  ["white_bread", "White bread", "grain", 265, 9, 49, 3.2, 491, 2.7, 30],
+  ["whole_wheat_bread", "Whole wheat bread", "grain", 247, 13, 41, 3.4, 400, 6, 30],
+  ["roti_chapati", "Roti / chapati", "grain", 297, 9, 55, 4, 200, 4, 40],
+  ["naan", "Naan", "grain", 310, 9, 51, 7, 430, 2, 90],
+  ["tortilla_flour", "Flour tortilla", "grain", 312, 8.5, 52, 7.5, 640, 3, 49],
+  ["quinoa_cooked", "Quinoa, cooked", "grain", 120, 4.4, 21, 1.9, 7, 2.8, 185],
+  ["corn_cooked", "Corn, cooked", "grain", 96, 3.4, 21, 1.5, 15, 2.4, 150],
+  ["breakfast_cereal", "Breakfast cereal, sweetened", "grain", 390, 5, 85, 2, 450, 3, 40],
+  ["pancakes", "Pancakes", "grain", 227, 6.4, 28, 9.7, 439, 1.5, 120],
   // Dairy
-  ["milk_whole", "Milk, whole", "dairy", 61, 3.2, 4.8, 3.3, 43, 240],
-  ["milk_skim", "Milk, skim", "dairy", 34, 3.4, 5, 0.1, 42, 240],
-  ["greek_yogurt", "Greek yogurt, plain 2%", "dairy", 73, 10, 3.9, 1.9, 36, 170],
-  ["curd_yogurt", "Curd / plain yogurt, whole", "dairy", 63, 3.5, 4.7, 3.3, 46, 150],
-  ["cheddar", "Cheddar cheese", "dairy", 403, 25, 1.3, 33, 621, 30],
-  ["mozzarella", "Mozzarella", "dairy", 300, 22, 2.2, 22, 627, 30],
-  ["cottage_cheese", "Cottage cheese", "dairy", 98, 11, 3.4, 4.3, 364, 110],
-  ["butter", "Butter", "dairy", 717, 0.9, 0.1, 81, 11, 10],
-  ["whey_protein_powder", "Whey protein powder", "dairy", 380, 75, 8, 4, 220, 30],
+  ["milk_whole", "Milk, whole", "dairy", 61, 3.2, 4.8, 3.3, 43, 0, 240],
+  ["milk_skim", "Milk, skim", "dairy", 34, 3.4, 5, 0.1, 42, 0, 240],
+  ["greek_yogurt", "Greek yogurt, plain 2%", "dairy", 73, 10, 3.9, 1.9, 36, 0, 170],
+  ["curd_yogurt", "Curd / plain yogurt, whole", "dairy", 63, 3.5, 4.7, 3.3, 46, 0, 150],
+  ["cheddar", "Cheddar cheese", "dairy", 403, 25, 1.3, 33, 621, 0, 30],
+  ["mozzarella", "Mozzarella", "dairy", 300, 22, 2.2, 22, 627, 0, 30],
+  ["cottage_cheese", "Cottage cheese", "dairy", 98, 11, 3.4, 4.3, 364, 0, 110],
+  ["butter", "Butter", "dairy", 717, 0.9, 0.1, 81, 11, 0, 10],
+  ["whey_protein_powder", "Whey protein powder", "dairy", 380, 75, 8, 4, 220, 0, 30],
   // Vegetables
-  ["potato_cooked", "Potato, cooked", "vegetable", 87, 1.9, 20, 0.1, 5, 170],
-  ["sweet_potato", "Sweet potato, cooked", "vegetable", 90, 2, 21, 0.2, 36, 150],
-  ["french_fries", "French fries", "vegetable", 312, 3.4, 41, 15, 210, 120],
-  ["broccoli", "Broccoli, cooked", "vegetable", 35, 2.4, 7.2, 0.4, 41, 150],
-  ["spinach_cooked", "Spinach, cooked", "vegetable", 23, 3, 3.8, 0.3, 70, 150],
-  ["mixed_vegetables", "Mixed vegetables, cooked", "vegetable", 65, 2.6, 13, 0.4, 60, 150],
-  ["green_salad", "Green salad, no dressing", "vegetable", 15, 1.4, 2.9, 0.2, 28, 100],
-  ["tomato", "Tomato", "vegetable", 18, 0.9, 3.9, 0.2, 5, 120],
-  ["onion", "Onion", "vegetable", 40, 1.1, 9.3, 0.1, 4, 80],
-  ["avocado", "Avocado", "vegetable", 160, 2, 9, 15, 7, 100],
+  ["potato_cooked", "Potato, cooked", "vegetable", 87, 1.9, 20, 0.1, 5, 2.1, 170],
+  ["sweet_potato", "Sweet potato, cooked", "vegetable", 90, 2, 21, 0.2, 36, 3, 150],
+  ["french_fries", "French fries", "vegetable", 312, 3.4, 41, 15, 210, 3.8, 120],
+  ["broccoli", "Broccoli, cooked", "vegetable", 35, 2.4, 7.2, 0.4, 41, 3.3, 150],
+  ["spinach_cooked", "Spinach, cooked", "vegetable", 23, 3, 3.8, 0.3, 70, 2.4, 150],
+  ["mixed_vegetables", "Mixed vegetables, cooked", "vegetable", 65, 2.6, 13, 0.4, 60, 3, 150],
+  ["green_salad", "Green salad, no dressing", "vegetable", 15, 1.4, 2.9, 0.2, 28, 1.5, 100],
+  ["tomato", "Tomato", "vegetable", 18, 0.9, 3.9, 0.2, 5, 1.2, 120],
+  ["onion", "Onion", "vegetable", 40, 1.1, 9.3, 0.1, 4, 1.7, 80],
+  ["avocado", "Avocado", "vegetable", 160, 2, 9, 15, 7, 6.7, 100],
   // Fruit
-  ["banana", "Banana", "fruit", 89, 1.1, 23, 0.3, 1, 118],
-  ["apple", "Apple", "fruit", 52, 0.3, 14, 0.2, 1, 180],
-  ["orange", "Orange", "fruit", 47, 0.9, 12, 0.1, 0, 130],
-  ["mango", "Mango", "fruit", 60, 0.8, 15, 0.4, 1, 165],
-  ["grapes", "Grapes", "fruit", 69, 0.7, 18, 0.2, 2, 150],
-  ["berries_mixed", "Mixed berries", "fruit", 50, 0.8, 12, 0.4, 2, 150],
+  ["banana", "Banana", "fruit", 89, 1.1, 23, 0.3, 1, 2.6, 118],
+  ["apple", "Apple", "fruit", 52, 0.3, 14, 0.2, 1, 2.4, 180],
+  ["orange", "Orange", "fruit", 47, 0.9, 12, 0.1, 0, 2.4, 130],
+  ["mango", "Mango", "fruit", 60, 0.8, 15, 0.4, 1, 1.6, 165],
+  ["grapes", "Grapes", "fruit", 69, 0.7, 18, 0.2, 2, 0.9, 150],
+  ["berries_mixed", "Mixed berries", "fruit", 50, 0.8, 12, 0.4, 2, 3.5, 150],
   // Legumes
-  ["lentils_dal_cooked", "Lentils / dal, cooked", "legume", 116, 9, 20, 0.4, 2, 200],
-  ["chickpeas_cooked", "Chickpeas, cooked", "legume", 164, 9, 27, 2.6, 7, 165],
-  ["black_beans_cooked", "Black beans, cooked", "legume", 132, 8.9, 24, 0.5, 1, 170],
-  ["hummus", "Hummus", "legume", 166, 7.9, 14, 9.6, 379, 60],
+  ["lentils_dal_cooked", "Lentils / dal, cooked", "legume", 116, 9, 20, 0.4, 2, 7.9, 200],
+  ["chickpeas_cooked", "Chickpeas, cooked", "legume", 164, 9, 27, 2.6, 7, 7.6, 165],
+  ["black_beans_cooked", "Black beans, cooked", "legume", 132, 8.9, 24, 0.5, 1, 8.7, 170],
+  ["hummus", "Hummus", "legume", 166, 7.9, 14, 9.6, 379, 6, 60],
   // Fats, nuts, sauces
-  ["olive_oil", "Olive oil", "fat", 884, 0, 0, 100, 2, 14],
-  ["cooking_oil_ghee", "Cooking oil / ghee", "fat", 884, 0, 0, 100, 0, 10],
-  ["peanut_butter", "Peanut butter", "fat", 588, 25, 20, 50, 459, 32],
-  ["almonds", "Almonds", "fat", 579, 21, 22, 50, 1, 28],
-  ["mixed_nuts", "Mixed nuts", "fat", 607, 20, 21, 54, 5, 28],
-  ["mayonnaise", "Mayonnaise", "sauce", 680, 1, 0.6, 75, 635, 15],
-  ["ketchup", "Ketchup", "sauce", 112, 1.3, 27, 0.1, 907, 17],
-  ["curry_sauce", "Curry sauce / gravy", "sauce", 110, 2, 8, 8, 420, 120],
+  ["olive_oil", "Olive oil", "fat", 884, 0, 0, 100, 2, 0, 14],
+  ["cooking_oil_ghee", "Cooking oil / ghee", "fat", 884, 0, 0, 100, 0, 0, 10],
+  ["peanut_butter", "Peanut butter", "fat", 588, 25, 20, 50, 459, 6, 32],
+  ["almonds", "Almonds", "fat", 579, 21, 22, 50, 1, 12.5, 28],
+  ["mixed_nuts", "Mixed nuts", "fat", 607, 20, 21, 54, 5, 7, 28],
+  ["mayonnaise", "Mayonnaise", "sauce", 680, 1, 0.6, 75, 635, 0, 15],
+  ["ketchup", "Ketchup", "sauce", 112, 1.3, 27, 0.1, 907, 0.3, 17],
+  ["curry_sauce", "Curry sauce / gravy", "sauce", 110, 2, 8, 8, 420, 1.5, 120],
   // Prepared / fast food / sweets / drinks
-  ["burger_beef", "Beef burger with bun", "prepared", 250, 13, 24, 11, 520, 220],
-  ["pizza_cheese", "Cheese pizza", "prepared", 266, 11, 33, 10, 598, 125],
-  ["fried_chicken", "Fried chicken with breading", "prepared", 246, 19, 9, 14, 560, 180],
-  ["sandwich_ham_cheese", "Ham & cheese sandwich", "prepared", 240, 13, 26, 9, 820, 180],
-  ["samosa", "Samosa", "prepared", 308, 5, 32, 18, 480, 100],
-  ["chocolate", "Milk chocolate", "sweet", 535, 7.6, 59, 30, 79, 40],
-  ["ice_cream", "Ice cream, vanilla", "sweet", 207, 3.5, 24, 11, 80, 100],
-  ["cookies", "Cookies", "sweet", 488, 5.5, 65, 23, 340, 40],
-  ["cola", "Cola / soda", "drink", 42, 0, 10.6, 0, 4, 355],
-  ["orange_juice", "Orange juice", "drink", 45, 0.7, 10.4, 0.2, 1, 240],
-  ["protein_bar", "Protein bar", "sweet", 360, 30, 38, 10, 280, 60],
+  ["burger_beef", "Beef burger with bun", "prepared", 250, 13, 24, 11, 520, 1.5, 220],
+  ["pizza_cheese", "Cheese pizza", "prepared", 266, 11, 33, 10, 598, 2.3, 125],
+  ["fried_chicken", "Fried chicken with breading", "prepared", 246, 19, 9, 14, 560, 0.5, 180],
+  ["sandwich_ham_cheese", "Ham & cheese sandwich", "prepared", 240, 13, 26, 9, 820, 2, 180],
+  ["samosa", "Samosa", "prepared", 308, 5, 32, 18, 480, 2.5, 100],
+  ["chocolate", "Milk chocolate", "sweet", 535, 7.6, 59, 30, 79, 3.4, 40],
+  ["ice_cream", "Ice cream, vanilla", "sweet", 207, 3.5, 24, 11, 80, 0.7, 100],
+  ["cookies", "Cookies", "sweet", 488, 5.5, 65, 23, 340, 2, 40],
+  ["cola", "Cola / soda", "drink", 42, 0, 10.6, 0, 4, 0, 355],
+  ["orange_juice", "Orange juice", "drink", 45, 0.7, 10.4, 0.2, 1, 0.2, 240],
+  ["protein_bar", "Protein bar", "sweet", 360, 30, 38, 10, 280, 5, 60],
 ];
 
 export const MEAL_FOODS: MealFood[] = ROWS.map(
-  ([key, name, category, kcal, proteinG, carbsG, fatG, sodiumMg, serving]) => ({
+  ([key, name, category, kcal, proteinG, carbsG, fatG, sodiumMg, fibreG, serving]) => ({
     key,
     name,
     category,
-    per100: { kcal, proteinG, carbsG, fatG, sodiumMg },
+    per100: { kcal, proteinG, carbsG, fatG, fibreG, sodiumMg },
     typicalServingG: serving,
   })
 );
@@ -147,6 +149,7 @@ export const ZERO_NUTRIENTS: Nutrients = {
   proteinG: 0,
   carbsG: 0,
   fatG: 0,
+  fibreG: 0,
   sodiumMg: 0,
 };
 
@@ -160,6 +163,7 @@ export function roundNutrients(n: Nutrients): Nutrients {
     proteinG: round1(n.proteinG),
     carbsG: round1(n.carbsG),
     fatG: round1(n.fatG),
+    fibreG: round1(n.fibreG),
     sodiumMg: Math.round(n.sodiumMg),
   };
 }
@@ -172,6 +176,7 @@ export function nutrientsForGrams(per100: Nutrients, grams: number): Nutrients {
     proteinG: per100.proteinG * f,
     carbsG: per100.carbsG * f,
     fatG: per100.fatG * f,
+    fibreG: per100.fibreG * f,
     sodiumMg: per100.sodiumMg * f,
   });
 }
@@ -182,6 +187,7 @@ export function addNutrients(a: Nutrients, b: Nutrients): Nutrients {
     proteinG: a.proteinG + b.proteinG,
     carbsG: a.carbsG + b.carbsG,
     fatG: a.fatG + b.fatG,
+    fibreG: a.fibreG + b.fibreG,
     sodiumMg: a.sodiumMg + b.sodiumMg,
   });
 }
@@ -205,6 +211,12 @@ export interface MealItemInput {
   /** 0..1 identification confidence, null when the AI stated none
    *  (unknown is not 0 — 0 would claim maximum uncertainty). */
   confidence: number | null;
+  /** 0..1 confidence in the PORTION (gram estimate), distinct from
+   *  identification confidence. The AI's own figure when it states
+   *  one; otherwise derived deterministically from the relative
+   *  width of its gram range (wider range = less portion certainty,
+   *  capped at 0.85 — a photo portion is never near-certain). */
+  portionConfidence: number;
   notes: string;
   hiddenIngredients: string[];
 }
@@ -270,11 +282,21 @@ export function validateMealItems(raw: unknown): {
     let high = highRaw === null ? estimate : clamp(highRaw, 1, MAX_GRAMS_PER_ITEM);
     if (low > high) [low, high] = [high, low];
     const conf = finiteNum(e.confidence);
+    const gramsLow = Math.round(low);
+    const gramsHigh = Math.round(high);
+    const gramsEstimate = Math.round(clamp(estimate, low, high));
+    const portionConfRaw = finiteNum(e.portionConfidence);
+    const relWidth = (gramsHigh - gramsLow) / Math.max(gramsEstimate, 1);
+    const portionConfidence =
+      portionConfRaw === null
+        ? Math.round(clamp(0.85 - relWidth * 0.5, 0.1, 0.85) * 100) / 100
+        : Math.round(clamp(portionConfRaw, 0, 1) * 100) / 100;
     items.push({
       foodKey: e.foodKey,
-      gramsLow: Math.round(low),
-      gramsEstimate: Math.round(clamp(estimate, low, high)),
-      gramsHigh: Math.round(high),
+      gramsLow,
+      gramsEstimate,
+      gramsHigh,
+      portionConfidence,
       confidence:
         conf === null ? null : round1(clamp(conf, 0, 1) * 100) / 100,
       notes: typeof e.notes === "string" ? e.notes.slice(0, 200) : "",
@@ -333,6 +355,7 @@ export interface MealDaySummary {
   proteinG: number;
   carbsG: number;
   fatG: number;
+  fibreG?: number;
   sodiumMg?: number;
   /** Short item names, e.g. ["Chicken breast", "White rice"]. */
   items?: string[];
@@ -376,6 +399,7 @@ export function parseMealSummary(raw: unknown): MealDaySummary | null {
     proteinG: round1(proteinG),
     carbsG: round1(Math.max(0, finiteNum(o.carbsG) ?? 0)),
     fatG: round1(Math.max(0, finiteNum(o.fatG) ?? 0)),
+    fibreG: num(o.fibreG) === undefined ? undefined : round1(num(o.fibreG) as number),
     sodiumMg: num(o.sodiumMg),
     items: Array.isArray(o.items)
       ? o.items.filter((i): i is string => typeof i === "string").slice(0, 12)
@@ -391,6 +415,7 @@ export function formatMealSummary(s: MealDaySummary): string {
       : "";
   const sodium =
     s.sodiumMg !== undefined ? `, sodium ${Math.round(s.sodiumMg)}mg` : "";
+  const fibre = s.fibreG !== undefined ? `, fibre ${s.fibreG}g` : "";
   const items = s.items?.length ? `. Foods: ${s.items.join(", ")}` : "";
-  return `Meal log ${s.day}: ${s.meals} meal${s.meals === 1 ? "" : "s"} tracked, ~${s.kcal} kcal${range}, protein ${s.proteinG}g, carbs ${s.carbsG}g, fat ${s.fatG}g${sodium}${items}.`;
+  return `Meal log ${s.day}: ${s.meals} meal${s.meals === 1 ? "" : "s"} tracked, ~${s.kcal} kcal${range}, protein ${s.proteinG}g, carbs ${s.carbsG}g, fat ${s.fatG}g${fibre}${sodium}${items}.`;
 }
