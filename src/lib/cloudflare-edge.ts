@@ -101,14 +101,60 @@ export async function verifyTurnstile(token: string | null, ip?: string, env: No
  *  scans/<userId>/<scanRequestId>/<file>. A key is valid for a
  *  caller only under their own user id + this scan request id,
  *  with one safe filename segment (no traversal, no nesting). */
+function isValidOwnedKey(
+  key: unknown, prefix: string
+): key is string {
+  if (typeof key !== "string" || !key.startsWith(prefix)) return false;
+  const file = key.slice(prefix.length);
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file) && !file.includes("..");
+}
+
 export function isValidScanKey(
   key: unknown, userId: string, scanRequestId: string
 ): key is string {
-  if (typeof key !== "string" || !userId || !scanRequestId) return false;
-  const prefix = `scans/${userId}/${scanRequestId}/`;
-  if (!key.startsWith(prefix)) return false;
-  const file = key.slice(prefix.length);
-  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file) && !file.includes("..");
+  if (!userId || !scanRequestId) return false;
+  return isValidOwnedKey(key, `scans/${userId}/${scanRequestId}/`);
+}
+
+/** Meal photo direct upload (same private bucket, own prefix):
+ *  phone PUTs one photo to meals/<userId>/<mealRequestId>/meal.jpg,
+ *  /api/meal-ai fetches it, analyses, and ALWAYS deletes the object
+ *  (privacy — meal photos are never kept). Base64 stays the fallback
+ *  when R2 env is absent. */
+export function r2MealUploadUrl(userId: string, mealRequestId: string, env: NodeJS.ProcessEnv = process.env) {
+  const base = r2Base(env);
+  if (!base) return null;
+  const mealKey = `meals/${userId}/${mealRequestId}/meal.jpg`;
+  return {
+    mealKey,
+    mealPutUrl: r2PresignedUrl({ ...base, method: "PUT", key: mealKey }),
+    expiresSeconds: 600,
+  };
+}
+
+/** A meal key is valid for a caller only under their own user id.
+ *  When mealRequestId is given it must match too; when omitted the
+ *  request id is read back out of the key (sanitised shape only),
+ *  so the phone can send mealKey alone. */
+export function mealRequestIdFromKey(key: unknown, userId: string): string | null {
+  if (typeof key !== "string" || !userId) return null;
+  const prefix = `meals/${userId}/`;
+  if (!key.startsWith(prefix)) return null;
+  const rest = key.slice(prefix.length);
+  const slash = rest.indexOf("/");
+  if (slash <= 0) return null;
+  const requestId = rest.slice(0, slash);
+  if (requestId.length < 8 || requestId.length > 80) return null;
+  if (!/^[A-Za-z0-9._-]+$/.test(requestId) || requestId.includes("..")) return null;
+  return isValidOwnedKey(key, `${prefix}${requestId}/`) ? requestId : null;
+}
+
+export function isValidMealKey(
+  key: unknown, userId: string, mealRequestId?: string | null
+): key is string {
+  const fromKey = mealRequestIdFromKey(key, userId);
+  if (!fromKey) return false;
+  return !mealRequestId || mealRequestId === fromKey;
 }
 
 function r2Base(env: NodeJS.ProcessEnv) {
