@@ -153,6 +153,7 @@ import {
   isValidScanKey,
 } from "../../../lib/cloudflare-edge";
 import { getExecutor } from "../../../lib/scoring-executors";
+import { buildFullAiUserText, FULL_AI_PROMPT_VERSION } from "../../../lib/full-ai-prompt";
 import {
   decideEngine, executedEngine, isFullAiEngine, keyTierOf,
   resolveEngineConfig, DEFAULT_ENGINE_CONFIG,
@@ -438,7 +439,6 @@ type Potential = {
 // ONE signal. Returned in every success response so a score's prompt
 // is provable from the response itself.
 const PROMPT_VERSION = 7;
-const FULL_AI_PROMPT_VERSION = 8;
 
 const SYSTEM_PROMPT = [
   "You are the final PSL judge for MewMax. You hold the ranking criteria and you match this face against them.",
@@ -590,60 +590,6 @@ function buildUserText(
   return lines.join("\n");
 }
 
-
-/** Complete/full AI scan prompt (Zayne, 2026-12-25): the AI
- *  judges the WHOLE face from front + side photos. No geometry
- *  numbers are sent, so nothing is double counted and no capped
- *  slice limits the judgement. Harsh earned /8 scale, no floor. */
-function buildFullAiUserText(
-  includeRegions: boolean,
-  hasSide: boolean,
-  gender: string | null
-): string {
-  const sideLine = hasSide
-    ? "Two photos are attached: front first, side profile second. Use the side for jaw and chin projection, forehead slope, neck and submental reads."
-    : "One front photo is attached. No side photo is provided; judge projection cautiously and say where a side photo would have helped.";
-  const sexLine =
-    gender === "female"
-      ? "\nThe subject is FEMALE. Score against female norms: a softer jaw is normal for a woman, not weak bone. Judge the bone she has."
-      : gender === "male"
-        ? "\nThe subject is MALE. Score against male norms."
-        : "";
-  const lines: string[] = [
-    "You are the complete PSL judge for MewMax. Judge the WHOLE face yourself from the photos: bone, harmony, leanness, skin, eyes, hair, and the overall PSL. No measurements are provided and none override you." + sexLine,
-    "",
-    "Score each criterion 0-100 (50 = average). Reason first, then the score; the score must match the description.",
-    "",
-    "1. boneStructure - visible bone: jaw width and definition, cheekbone prominence, brow and chin projection. Side photo: jaw/chin projection, forehead slope. 85+ = sharp projected bone on every read, genuinely rare. 65 = clearly strong. 50 = average. 35 = weak or recessed throughout.",
-    "2. harmony - proportion and balance: facial thirds, midface compactness, eye spacing, feature balance, symmetry. 85+ = near ideal proportions, rare. 65 = clearly harmonious. 50 = average proportions. 35 = clear proportion faults.",
-    "3. facialLeanness - facial fat and how it hides bone: jawline sharpness, cheek hollowing, neck and submental definition. 85+ = razor jawline, hollow cheeks, rare. 65 = lean and defined. 50 = average fullness. 35 = jawline buried, clearly carrying fat. Punish facial fat clearly; softness is not bone.",
-    "4. skinQuality - clarity, texture, acne, redness, tone evenness. Discount filters. 85+ = flawless, rare. 65 = clear and even. 50 = average. 35 = visible faults throughout.",
-    "5. eyeArea - eyelids, under-eye, eye shape, brow. Ignore lighting shadows. 85+ = striking, rare. 65 = clearly good. 50 = average. 35 = heavy lids, dark under-eye, weak shape.",
-    "6. hairFraming - hairline, fullness, framing. If no hair is visible return null with the reason. 85+ = excellent, rare. 65 = clearly good. 50 = average. 35 = receding or thin.",
-    "7. photoQuality - how well the photos serve scoring. Confidence signal only, never a face score. A bad photo means more nulls, not lower scores.",
-  ];
-  if (includeRegions) {
-    lines.push(
-      "",
-      "ALSO score the 4 face regions fresh from the photos, same 0-100 scale: eyes, midface, lowerThird, upperThird."
-    );
-  }
-  lines.push(
-    "",
-    "OVERALL PSL - your complete judgement on the /8 scale. Harsh and earned, no floor, no flattery:",
-    "8 = near flawless, almost never correct. 7.5-7.9 = exceptional elite. 7 = elite, rarer than 1 in 1000. 6 = model level, bone harmony and leanness all strong together, rare. 5 = clearly attractive. 4 = average. 3 = below average with clear faults. 2 = weak, for example heavy facial fat over weak bone. 1 or below = severe faults. Most faces land 2.5-4.5. A merely handsome face is 4.5-5.5, not 7. Do not give any criterion 65+ unless it would stand out in a room of 100 people, or 80+ unless model level. Heavy facial fat or weak bone caps the overall below 3.5 no matter how good skin or eyes are. Every point is earned; weak bone, fat, bad skin or bad harmony each pull the overall down even when another trait is strong.",
-    "",
-    "POTENTIAL: currentEstimate must equal your overall PSL. headroom = realistic gain from fixing the fixable only (leanness, skin, hair, grooming), 0 when already high, maximum 1.5. value = currentEstimate + headroom. Reason names the improvements and must match the headroom size.",
-    "",
-    "PHOTOS: " + sideLine,
-    "",
-    "Return exactly this shape, nothing else. Reason FIRST, then score:",
-    includeRegions
-      ? '{ "boneStructure": { "reason": "...", "score": 0-100 or null }, "harmony": { "reason": "...", "score": ... }, "facialLeanness": { "reason": "...", "score": ... }, "skinQuality": { "reason": "...", "score": ... }, "eyeArea": { "reason": "...", "score": ... }, "hairFraming": { "reason": "...", "score": ... }, "photoQuality": { "reason": "...", "score": ... }, "regions": { "eyes": { "reason": "...", "score": ... }, "midface": { "reason": "...", "score": ... }, "lowerThird": { "reason": "...", "score": ... }, "upperThird": { "reason": "...", "score": ... } }, "overall": { "reason": "...", "score": 0-8 or null }, "potential": { "value": 0-8 or null, "reason": "...", "currentEstimate": 0-8 or null, "headroom": 0-1.5 or null } }'
-      : '{ "boneStructure": { "reason": "...", "score": 0-100 or null }, "harmony": { "reason": "...", "score": ... }, "facialLeanness": { "reason": "...", "score": ... }, "skinQuality": { "reason": "...", "score": ... }, "eyeArea": { "reason": "...", "score": ... }, "hairFraming": { "reason": "...", "score": ... }, "photoQuality": { "reason": "...", "score": ... }, "overall": { "reason": "...", "score": 0-8 or null }, "potential": { "value": 0-8 or null, "reason": "...", "currentEstimate": 0-8 or null, "headroom": 0-1.5 or null } }'
-  );
-  return lines.join("\n");
-}
 
 async function callGemini(
   model: string,
@@ -1831,7 +1777,7 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
       {
         rawOverall: typeof out.record.rawOverall === "number" ? out.record.rawOverall : null,
         calibratedOverall: out.finalPsl,
-        calibrationSlope: 1, calibrationIntercept: 0,
+        calibrationVersion: "automated", traitCapped: false,
         overallReason: `automated:${String(out.record.source ?? "geometry")}`,
       }
     );
@@ -1917,11 +1863,11 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
         const rawOverall = attempt.overall?.score ?? null;
         const assembled = getExecutor(
           engineFinal.engineExecuted as EngineId
-        ).assemble({ geometry, rawOverall, model: attempt.model });
+        ).assemble({ geometry, rawOverall, model: attempt.model, criteria: calibratedAttempt.criteria });
         const finalPsl = assembled.finalPsl;
         const calib = {
-          slope: Number(assembled.record.calibrationSlope ?? 1),
-          intercept: Number(assembled.record.calibrationIntercept ?? 0),
+          version: String(assembled.record.calibrationVersion ?? "full-ai-v9-harsh"),
+          traitCapped: Boolean(assembled.record.traitCapped),
         };
         responseBody = successBody(
           calibratedAttempt.model, calibratedAttempt.criteria,
@@ -1934,8 +1880,8 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
           {
             rawOverall,
             calibratedOverall: finalPsl,
-            calibrationSlope: calib.slope,
-            calibrationIntercept: calib.intercept,
+            calibrationVersion: calib.version,
+            traitCapped: calib.traitCapped,
             overallReason: attempt.overall?.reason ?? "",
           }
         );
@@ -1999,8 +1945,8 @@ function successBody(
   fullAi?: {
     rawOverall: number | null;
     calibratedOverall: number | null;
-    calibrationSlope: number;
-    calibrationIntercept: number;
+    calibrationVersion: string;
+    traitCapped: boolean;
     overallReason: string;
   }
 ): Record<string, unknown> {

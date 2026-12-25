@@ -19,13 +19,22 @@ one re-score of hybrid-cached photos.
 
 Models: Flash Preview primary, Flash Lite fallback, max 2
 attempts, structured output, request id and provenance logged.
-Anchor probe 2026-12-25 (front only, temp 0, Flash Preview raw):
-ba-before 4.8, Liam 5.8, dating 6.5, morph 7.0, chad 7.0.
-Transparent per-model linear calibration in
-src/lib/score-calibration.ts maps raw to product scale
-(4.8->2.4, 5.8->4.8, 6.5->6.4, 7.0->7.6). No floor; Potential
-banded 5-7.5 above score, elite edge excepted. Lite fallback
-has its own mapping; its anchor ordering was weaker.
+
+Harsh ranking v9 (2026-12-25, Zayne: Gemini is generous):
+prompt in src/lib/full-ai-prompt.ts teaches percentile bands
+(4.0-4.4 median, 5.0-5.4 top 10%, 6.0-6.4 top 1%, 7.0+
+rarer than 1 in 10000), archetype anchors, trait caps and
+criteria-to-overall consistency (6.0+ needs bone/harmony/
+leanness 72+). Photo quality never rejects; bad photo pulls
+extremes toward 4.0. Piecewise calibration in
+src/lib/score-calibration.ts trims the generous middle instead
+of amplifying it: raw 5.0->3.7, 5.4->4.3, 6.6->5.7, 8.0->7.5.
+Deterministic trait caps enforce the prompt rules server side
+(heavy fat caps 3.2, weak bone 3.4, elite gates by weakest of
+bone/harmony/leanness). No floor; Potential banded 5-7.5 above
+score, elite edge excepted. Previous v8 calibration gave Liam
+4.8, dating 6.4, morph/chad 7.6; v9 anchor probe results are
+recorded in the calibration file header.
 
 ## Executors
 - hybrid-v6: provider soft criteria + geometry capped-slice

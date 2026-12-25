@@ -3,6 +3,8 @@
  * Run: node tests/score-calibration.test.mts */
 import assert from "node:assert";
 import {
+  applyFullAiTraitCaps,
+  calibrateFullAiPsl,
   calibrateLiteEntries,
   calibrateLiteScore,
 } from "../src/lib/score-calibration.ts";
@@ -45,6 +47,22 @@ check("entries translate except skipped photo quality", () => {
   );
   assert.strictEqual(out.facialLeanness.score, 38.6);
   assert.strictEqual(out.photoQuality.score, 85);
+});
+
+check("full AI v9 harsh map: average raw lands average, elite rare", () => {
+  assert.strictEqual(calibrateFullAiPsl(5.0, "gemini-3-flash-preview"), 3.69);
+  assert.strictEqual(calibrateFullAiPsl(6.2, "gemini-3-flash-preview"), 5.2);
+  assert.strictEqual(calibrateFullAiPsl(6.8, "gemini-3-flash-preview"), 6.0);
+  assert.strictEqual(calibrateFullAiPsl(8, "gemini-3-flash-preview"), 7.5);
+  assert.ok(calibrateFullAiPsl(3, "gemini-3-flash-preview") < 2);
+  assert.strictEqual(calibrateFullAiPsl(null, "gemini-3-flash-preview"), null);
+});
+
+check("trait caps enforce prompt rules server side", () => {
+  const crit = (o) => Object.fromEntries(Object.entries(o).map(([k,v])=>[k,{score:v}]));
+  assert.strictEqual(applyFullAiTraitCaps(6.0, crit({facialLeanness:30,boneStructure:70,harmony:70,skinQuality:70,eyeArea:70})), 3.2);
+  assert.strictEqual(applyFullAiTraitCaps(6.0, crit({facialLeanness:60,boneStructure:58,harmony:62,skinQuality:70,eyeArea:70})), 5.0);
+  assert.strictEqual(applyFullAiTraitCaps(4.0, crit({facialLeanness:55,boneStructure:55,harmony:55,skinQuality:55,eyeArea:55})), 4.0);
 });
 
 console.log(`\n${passed} score-calibration checks passed`);

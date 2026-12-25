@@ -9,7 +9,7 @@
  *  - automated-v1: geometry-only assembly, here, guardrailed by
  *    the router (max 5% until approved, never silent default)
  */
-import { calibrateFullAiPsl, FULL_AI_CALIBRATION } from "./score-calibration.ts";
+import { applyFullAiTraitCaps, calibrateFullAiPsl } from "./score-calibration.ts";
 import type { EngineId } from "./scoring-engine.ts";
 
 export interface ExecutorInput {
@@ -17,6 +17,8 @@ export interface ExecutorInput {
   /** Provider overall PSL /8 (full AI only). */
   rawOverall: number | null;
   model: string;
+  /** Provider criteria for deterministic trait caps (full AI). */
+  criteria?: Record<string, { score: number | null } | undefined>;
 }
 
 export interface ExecutorOutput {
@@ -37,17 +39,19 @@ export interface ScoringExecutor {
 export const fullAiExecutor = (id: EngineId): ScoringExecutor => ({
   id,
   needsProvider: true,
-  assemble({ rawOverall, model }) {
-    const calib = FULL_AI_CALIBRATION[model] ?? { slope: 1, intercept: 0 };
-    const finalPsl = calibrateFullAiPsl(rawOverall, model);
+  assemble({ rawOverall, model, criteria }) {
+    const calibrated = calibrateFullAiPsl(rawOverall, model);
+    const finalPsl = criteria
+      ? applyFullAiTraitCaps(calibrated, criteria)
+      : calibrated;
     return {
       engine: id,
       finalPsl,
       record: {
         rawOverall,
         calibratedOverall: finalPsl,
-        calibrationSlope: calib.slope,
-        calibrationIntercept: calib.intercept,
+        calibrationVersion: "full-ai-v9-harsh",
+        traitCapped: finalPsl !== calibrated,
       },
     };
   },
