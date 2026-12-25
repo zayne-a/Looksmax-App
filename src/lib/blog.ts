@@ -73,7 +73,7 @@ export const BLOG_POSTS: BlogPost[] = [
       {
         type: "image",
         src: BLOG_IMAGES.mealScan,
-        alt: "MewMax meal scan result for eggs avocado toast showing 540 kcal, 22g protein, 40g carbs, 34g fat and a debloat check",
+        alt: "MewMax meal scan result for eggs avocado toast showing 554 kcal, 22g protein, 40g carbs, 34g fat and a debloat check",
         caption:
           "The real MewMax meal scan screen. One plate photo becomes calories, colourful macros, a likely range and a debloat check.",
         phone: true,
@@ -85,7 +85,7 @@ export const BLOG_POSTS: BlogPost[] = [
       },
       {
         type: "p",
-        text: "MewMax derives calories from the macros themselves, using the standard energy values of 4 kcal per gram of protein and carbs, 9 per gram of fat and 2 per gram of fibre. The displayed maths always reconciles. The example plate reads 540 kcal with 22g protein, 40g carbs, 34g fat and 7g fibre, and the likely range of 530 to 560 kcal is shown next to it. That range is the truth about a photo: the camera cannot weigh the oil in the pan or measure the avocado to the gram, so the app says so instead of pretending.",
+        text: "MewMax derives calories from the macros themselves, using the standard energy values of 4 kcal per gram of protein and carbs, 9 per gram of fat and 2 per gram of fibre. The displayed maths always reconciles. The example plate reads 554 kcal with 22g protein, 40g carbs, 34g fat and 7g fibre, and the likely range of 530 to 560 kcal is shown next to it. That range is the truth about a photo: the camera cannot weigh the oil in the pan or measure the avocado to the gram, so the app says so instead of pretending.",
       },
       {
         type: "table",
