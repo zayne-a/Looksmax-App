@@ -13,6 +13,9 @@ import {
   parseMealSummary,
   per100FromServing,
   validateMealItems,
+  atwaterKcal,
+  reconcileNutrientBlock,
+  plausibleMaxGrams,
 } from "../src/lib/meal-foods.ts";
 
 let passed = 0;
@@ -41,7 +44,7 @@ check("database has ~70+ unique foods with sane per-100 values", () => {
 check("nutrientsForGrams scales linearly and rounds", () => {
   const chicken = MEAL_FOODS.find((f) => f.key === "chicken_breast");
   const n = nutrientsForGrams(chicken.per100, 200);
-  assert.strictEqual(n.kcal, 330);
+  assert.strictEqual(n.kcal, 312); // Atwater-derived: 156/100g
   assert.strictEqual(n.proteinG, 62);
   assert.strictEqual(n.sodiumMg, 148);
   assert.deepStrictEqual(nutrientsForGrams(chicken.per100, 0), {
@@ -78,13 +81,11 @@ check("validateMealItems repairs swapped bounds and clamps", () => {
     { foodKey: "egg_whole", gramsLow: 120, gramsEstimate: 5000, gramsHigh: 60, confidence: 7 },
     { foodKey: "banana", gramsEstimate: 118 },
   ]);
-  assert.strictEqual(items[0].gramsLow, 60);
-  assert.strictEqual(items[0].gramsHigh, 120);
-  assert.strictEqual(items[0].gramsEstimate, 120); // clamped into range
+  assert.strictEqual(items[0].gramsEstimate, 300); // capped to plausible egg portion
+  assert.ok(items[0].gramsLow < 300 && items[0].gramsHigh > 300);
   assert.strictEqual(items[0].confidence, 1);
-  // Missing bounds collapse to the estimate — zero-width, not invented.
-  assert.strictEqual(items[1].gramsLow, 118);
-  assert.strictEqual(items[1].gramsHigh, 118);
+  // Missing bounds are widened to an honest photo range, never zero-width.
+  assert.ok(items[1].gramsLow < 118 && items[1].gramsHigh > 118);
   assert.strictEqual(items[1].confidence, null); // unstated = unknown, not 0
 });
 
@@ -96,8 +97,8 @@ check("computeMeal totals are the deterministic sum of ranges", () => {
   const meal = computeMeal(items);
   assert.strictEqual(meal.items.length, 2);
   assert.strictEqual(meal.items[0].name, "Chicken breast, cooked");
-  // estimate: 165*1.5 + 130*2 = 247.5 -> 248, +260 = 508 (rounded per item)
-  assert.strictEqual(meal.totals.estimate.kcal, 248 + 260);
+  // Atwater kcal: chicken 156*1.5=234, rice 125*2=250.
+  assert.strictEqual(meal.totals.estimate.kcal, 234 + 250);
   assert.ok(meal.totals.low.kcal < meal.totals.estimate.kcal);
   assert.ok(meal.totals.high.kcal > meal.totals.estimate.kcal);
   assert.ok(meal.totals.estimate.proteinG > 50);
@@ -118,7 +119,7 @@ check("portionConfidence: AI figure kept, else derived from range width", () => 
   ]);
   assert.strictEqual(items[0].portionConfidence, 0.9); // AI-stated, kept
   assert.ok(items[1].portionConfidence < 0.5, `wide range ${items[1].portionConfidence}`);
-  assert.strictEqual(items[2].portionConfidence, 0.85); // zero width, capped
+  assert.strictEqual(items[2].portionConfidence, 0.85); // derived, capped
   assert.strictEqual(items[3].portionConfidence, 1); // clamped
   for (const i of items) assert.ok(i.portionConfidence >= 0 && i.portionConfidence <= 1);
 });
@@ -156,7 +157,7 @@ check("hardening: overflow items counted dropped, negative summary rejected", ()
     gramsEstimate: 100,
   }));
   const { items, dropped } = validateMealItems(many);
-  assert.strictEqual(items.length, 20);
+  assert.strictEqual(items.length, 1); // duplicates merged into one portion
   assert.strictEqual(dropped, 5);
   assert.strictEqual(
     parseMealSummary({ day: "2026-12-14", meals: 1, kcal: -500, proteinG: 10 }),
@@ -173,3 +174,80 @@ check("hardening: overflow items counted dropped, negative summary rejected", ()
 });
 
 console.log(`\n${passed} meal-foods checks passed`);
+
+check("trust: every database food kcal reconciles with its macros", () => {
+  for (const f of MEAL_FOODS) {
+    assert.strictEqual(f.per100.kcal, atwaterKcal(f.per100), f.key);
+    assert.ok(f.per100.proteinG + f.per100.carbsG + f.per100.fatG <= 105, f.key);
+  }
+  // The paywall lie: 32P/28C/36F is 564 kcal, never 620.
+  assert.strictEqual(atwaterKcal({ proteinG: 32, carbsG: 28, fatG: 36 }), 564);
+});
+
+check("trust: impossible portions capped, duplicates merged, range honest", () => {
+  const { items } = validateMealItems([
+    { foodKey: "egg_whole", gramsEstimate: 1000, gramsLow: 990, gramsHigh: 1010, portionConfidence: 0.95 },
+    { foodKey: "olive_oil", gramsEstimate: 500 },
+    { foodKey: "white_bread", gramsEstimate: 60 },
+    { foodKey: "white_bread", gramsEstimate: 60 },
+  ]);
+  const egg = items.find((i) => i.foodKey === "egg_whole");
+  assert.strictEqual(egg.gramsEstimate, plausibleMaxGrams(MEAL_FOODS.find((f) => f.key === "egg_whole")));
+  assert.ok(egg.portionConfidence <= 0.35);
+  assert.ok(egg.notes.includes("capped"));
+  assert.strictEqual(items.find((i) => i.foodKey === "olive_oil").gramsEstimate, 60);
+  assert.strictEqual(items.filter((i) => i.foodKey === "white_bread").length, 1);
+  assert.strictEqual(items.find((i) => i.foodKey === "white_bread").gramsEstimate, 120);
+  for (const i of items) assert.ok(i.gramsHigh - i.gramsLow >= i.gramsEstimate * 0.2, i.foodKey);
+});
+
+check("trust: label block impossible composition corrected", () => {
+  const bad = reconcileNutrientBlock(
+    { kcal: 620, proteinG: 32, carbsG: 28, fatG: 36, fibreG: 40, sodiumMg: 100 },
+    "100g"
+  );
+  assert.strictEqual(bad.fibreG, 28);
+  assert.strictEqual(bad.kcal, atwaterKcal(bad));
+  const mass = reconcileNutrientBlock(
+    { kcal: 900, proteinG: 80, carbsG: 80, fatG: 80, fibreG: 0, sodiumMg: 0 },
+    "100g"
+  );
+  assert.ok(mass.proteinG + mass.carbsG + mass.fatG <= 105.1);
+});
+
+check("trust: three reference plates reconcile and read realistic", () => {
+  const plate = (raw) => computeMeal(validateMealItems(raw).items).totals.estimate;
+  // Eggs avocado toast: 2 eggs, 2 slices, half avocado, oil sheen.
+  const toast = plate([
+    { foodKey: "egg_whole", gramsEstimate: 100, portionConfidence: 0.85 },
+    { foodKey: "whole_wheat_bread", gramsEstimate: 64, portionConfidence: 0.8 },
+    { foodKey: "avocado", gramsEstimate: 85, portionConfidence: 0.6 },
+    { foodKey: "olive_oil", gramsEstimate: 5, portionConfidence: 0.4 },
+  ]);
+  assert.ok(toast.kcal >= 440 && toast.kcal <= 520, `toast ${toast.kcal}`);
+  assert.ok(toast.proteinG >= 20 && toast.proteinG <= 25, `toast P ${toast.proteinG}`);
+  assert.ok(toast.carbsG >= 32 && toast.carbsG <= 40, `toast C ${toast.carbsG}`);
+  assert.ok(toast.fatG >= 26 && toast.fatG <= 34, `toast F ${toast.fatG}`);
+  assert.ok(Math.abs(toast.kcal - atwaterKcal(toast)) <= 3);
+  // Grilled chicken plate.
+  const chicken = plate([
+    { foodKey: "chicken_breast", gramsEstimate: 180, portionConfidence: 0.75 },
+    { foodKey: "white_rice_cooked", gramsEstimate: 200, portionConfidence: 0.7 },
+    { foodKey: "broccoli", gramsEstimate: 120, portionConfidence: 0.8 },
+    { foodKey: "olive_oil", gramsEstimate: 8, portionConfidence: 0.5 },
+  ]);
+  assert.ok(chicken.proteinG > 55 && chicken.proteinG < 70, `chicken P ${chicken.proteinG}`);
+  assert.ok(Math.abs(chicken.kcal - atwaterKcal(chicken)) <= 3);
+  // Indian meal: 2 roti, dal, sabzi, curd, tadka oil.
+  const indian = plate([
+    { foodKey: "roti_chapati", gramsEstimate: 80, portionConfidence: 0.8 },
+    { foodKey: "lentils_dal_cooked", gramsEstimate: 200, portionConfidence: 0.7 },
+    { foodKey: "mixed_vegetables", gramsEstimate: 150, portionConfidence: 0.65 },
+    { foodKey: "curd_yogurt", gramsEstimate: 100, portionConfidence: 0.8 },
+    { foodKey: "cooking_oil_ghee", gramsEstimate: 10, portionConfidence: 0.5 },
+  ]);
+  assert.ok(indian.kcal > 550 && indian.kcal < 800, `indian ${indian.kcal}`);
+  assert.ok(indian.proteinG > 25 && indian.proteinG < 40, `indian P ${indian.proteinG}`);
+  assert.ok(Math.abs(indian.kcal - atwaterKcal(indian)) <= 3);
+  console.log("plates", { toast, chicken, indian });
+});
