@@ -41,6 +41,16 @@ Set SCORE_GEMINI_API_KEY in Vercel env: it always leads, free
 pool becomes fallback capacity only. Activation needs Zayne to
 create the paid project/key and set a spend cap. No card touched.
 
+## R2 transport (2026-12-25)
+POST /api/score-upload-url (bearer) issues signed PUT urls or
+503 r2_unavailable. score-ai accepts frontKey/sideKey: keys must
+match scans/<userId>/<scanRequestId>/, fetch capped at the same
+front/side budgets, objects deleted after scoring/job finish,
+idempotency + job peek run before fetch so retries replay after
+deletion. Codes r2_unavailable / r2_fetch_failed distinct from
+provider codes; side fetch failure drops side, front scores.
+GET /api/health fast, no auth/DB, booleans only.
+
 ## Cloudflare: ready, blocked
 No wrangler config, Cloudflare account access, R2 bucket or
 Queue exists in this workspace, so no migration was faked.
