@@ -19,7 +19,7 @@ const base = {
 
 export const THEME_PRESETS: ThemePreset[] = [
   {
-    id: "warm-mint",
+    id: "app-dark",
     name: "App Theme",
     mood: "Primary MewMax look. Dark green black, mint, coral and yellow.",
     vars: {
@@ -29,6 +29,20 @@ export const THEME_PRESETS: ThemePreset[] = [
       "--color-gold": "#5ee8b0", "--color-gold-soft": "#b9f5d0",
       "--color-gold-deep": "#1d7a4d", "--color-bone": "#f2fff7",
       "--color-muted": "#a9c2b3",
+      "--font-display": "var(--font-inter), system-ui, sans-serif",
+    },
+  },
+  {
+    id: "warm-mint",
+    name: "Warm Mint",
+    mood: "Original MewMax look. Warm ink, mint accent, editorial serif.",
+    vars: {
+      ...base,
+      "--color-ink": "#16130f", "--color-ink-2": "#1d1914",
+      "--color-ink-3": "#262019", "--color-ink-4": "#322a20",
+      "--color-gold": "#74b89b", "--color-gold-soft": "#a8d8c2",
+      "--color-gold-deep": "#5da88c", "--color-bone": "#f3ede2",
+      "--color-muted": "#b3a894",
       "--font-display": "var(--font-archivo), Georgia, serif",
     },
   },
@@ -104,7 +118,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
 ];
 
-export const DEFAULT_THEME_ID = "warm-mint";
+export const DEFAULT_THEME_ID = "app-dark";
 
 export function themeById(id: unknown): ThemePreset {
   return (
@@ -125,9 +139,12 @@ export interface ThemeConfig {
 export function resolveThemeConfig(raw: unknown): ThemeConfig {
   if (typeof raw === "object" && raw !== null) {
     const r = raw as Record<string, unknown>;
+    const version = typeof r.version === "number" ? r.version : 1;
     return {
-      preset: themeById(r.preset).id,
-      version: typeof r.version === "number" ? r.version : 1,
+      // Pre-v11 configs (no primary field) migrate to the dark app
+      // primary; every old preset stays in the selector to re-pick.
+      preset: r.primary === undefined && version <= 15 ? DEFAULT_THEME_ID : themeById(r.preset).id,
+      version,
       primary: r.primary === "light" ? "light" : "dark",
       toggleEnabled: r.toggleEnabled !== false,
     };
