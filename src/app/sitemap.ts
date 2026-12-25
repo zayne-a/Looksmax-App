@@ -1,11 +1,13 @@
 import type { MetadataRoute } from "next";
 import { LEARN } from "@/lib/learn";
+import { GUIDES } from "@/lib/guides";
 import { VAULT_GLOSSARY, VAULT_ALL_GUIDES } from "@/lib/vault";
 import { SITE_URL as BASE } from "@/lib/site-url";
 export default function sitemap(): MetadataRoute.Sitemap {
  const core=["","/how-the-scan-works","/learn","/vault","/guides","/calculators","/creator","/about","/contact","/privacy","/terms","/cookies"];
  return [
   ...core.map(p=>({url:`${BASE}${p}`,changeFrequency:"weekly" as const,priority:p===""?1:0.8})),
+  ...GUIDES.map(g=>({url:`${BASE}/guides/${g.slug}`,changeFrequency:"monthly" as const,priority:0.7})),
   ...LEARN.map(x=>({url:`${BASE}/learn/${x.slug}`,changeFrequency:"monthly" as const,priority:0.7})),
   ...VAULT_ALL_GUIDES.map(g=>({url:`${BASE}/vault/guides/${g.slug}`,changeFrequency:"monthly" as const,priority:0.7})),
   ...VAULT_GLOSSARY.map(x=>({url:`${BASE}/vault/${x.id}`,changeFrequency:"monthly" as const,priority:0.5})),
