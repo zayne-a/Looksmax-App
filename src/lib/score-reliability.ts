@@ -29,7 +29,9 @@ export type ScanErrorCode =
   | "provider_bad_output"
   | "provider_error"
   | "deadline"
-  | "no_keys";
+  | "no_keys"
+  | "r2_unavailable"
+  | "r2_fetch_failed";
 
 export interface AttemptPlan {
   model: string;
