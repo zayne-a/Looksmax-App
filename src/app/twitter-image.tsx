@@ -15,7 +15,7 @@ export default function TwitterImage() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#000",
+          background: "#18181c",
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
