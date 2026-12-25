@@ -65,6 +65,8 @@ export default function Navbar(){
      <ThemeToggle />
      <Link href="/#app" className="btn-gold whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-semibold">Get the app</Link>
     </div>
+    <div className="flex items-center gap-2.5 lg:hidden">
+     <ThemeToggle />
     <button type="button" onClick={()=>setOpen(v=>!v)} aria-expanded={open} aria-label={open?"Close menu":"Open menu"} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/15 bg-ink-2 text-bone transition hover:border-gold hover:text-gold lg:hidden">
      {open ? (
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg>
@@ -72,6 +74,7 @@ export default function Navbar(){
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
      )}
     </button>
+    </div>
    </div>
    {open && (
     <div className="pb-5 lg:hidden">
@@ -80,10 +83,6 @@ export default function Navbar(){
        <Link key={l.href+l.label} href={l.href} onClick={()=>setOpen(false)} className={`flex min-h-[52px] items-center border-b border-white/10 text-[17px] font-semibold transition hover:text-bone ${l.label==="Learn PSL"?"text-gold":"text-bone"}`}>{l.label}</Link>
       ))}
      </nav>
-     <div className="mt-4 flex items-center justify-between gap-3">
-      <span className="text-sm font-medium text-muted">Theme</span>
-      <ThemeToggle />
-     </div>
      <div className="mt-4">
       <StoreBadges />
      </div>
