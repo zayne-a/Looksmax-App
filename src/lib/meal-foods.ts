@@ -42,7 +42,7 @@ const ROWS: Row[] = [
   ["tuna_canned", "Tuna, canned in water", "protein", 132, 28, 0, 1, 338, 0, 145],
   ["white_fish", "White fish (cod/tilapia), cooked", "protein", 105, 22, 0, 1.4, 78, 0, 150],
   ["shrimp", "Shrimp, cooked", "protein", 99, 24, 0.2, 0.3, 111, 0, 120],
-  ["egg_whole", "Egg, whole, cooked", "protein", 155, 13, 1.1, 11, 124, 0, 50],
+  ["egg_whole", "Egg, whole, cooked", "protein", 143, 12.6, 0.7, 9.5, 124, 0, 50],
   ["egg_white", "Egg white, cooked", "protein", 52, 11, 0.7, 0.2, 166, 0, 33],
   ["tofu", "Tofu, firm", "protein", 144, 17, 3, 8.7, 14, 2.3, 120],
   ["tempeh", "Tempeh", "protein", 193, 19, 9, 11, 9, 9, 100],
@@ -122,15 +122,85 @@ const ROWS: Row[] = [
   ["protein_bar", "Protein bar", "sweet", 360, 30, 38, 10, 280, 5, 60],
 ];
 
+/** Energy from macros (Atwater): protein/carbs 4, fat 9, fibre 2.
+ *  Displayed kcal is DERIVED this way for database foods so the
+ *  numbers a user can check in their head always reconcile:
+ *  kcal ~= 4*protein + 4*(carbs-fibre) + 9*fat + 2*fibre. */
+export function atwaterKcal(n: {
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  fibreG?: number | null;
+}): number {
+  const fibre = Math.min(Math.max(n.fibreG ?? 0, 0), Math.max(n.carbsG, 0));
+  return Math.round(
+    4 * Math.max(n.proteinG, 0) +
+      4 * Math.max(n.carbsG - fibre, 0) +
+      9 * Math.max(n.fatG, 0) +
+      2 * fibre
+  );
+}
+
 export const MEAL_FOODS: MealFood[] = ROWS.map(
-  ([key, name, category, kcal, proteinG, carbsG, fatG, sodiumMg, fibreG, serving]) => ({
+  ([key, name, category, _kcal, proteinG, carbsG, fatG, sodiumMg, fibreG, serving]) => ({
     key,
     name,
     category,
-    per100: { kcal, proteinG, carbsG, fatG, fibreG, sodiumMg },
+    // kcal derived from macros, not the table's rounded figure:
+    // portion trust dies when 32P/28C/36F is labelled 620 kcal.
+    per100: {
+      kcal: atwaterKcal({ proteinG, carbsG, fatG, fibreG }),
+      proteinG,
+      carbsG,
+      fatG,
+      fibreG,
+      sodiumMg,
+    },
     typicalServingG: serving,
   })
 );
+
+/**
+ * Reconcile a transcribed label/barcode nutrient block. Impossible
+ * composition is corrected, never shown as fact: fibre cannot exceed
+ * carbs, protein+carbs+fat cannot exceed ~105g per 100g (scaled down
+ * proportionally when OCR invents mass), and kcal that disagrees with
+ * its own macros by >20% is replaced by the Atwater figure.
+ */
+export function reconcileNutrientBlock(
+  block: Partial<Record<keyof Nutrients, number | null>>,
+  per: "100g" | "serving"
+): Partial<Record<keyof Nutrients, number | null>> {
+  const out = { ...block };
+  if (out.fibreG != null && out.carbsG != null && out.fibreG > out.carbsG) {
+    out.fibreG = out.carbsG;
+  }
+  if (per === "100g" && out.proteinG != null && out.carbsG != null && out.fatG != null) {
+    const mass = out.proteinG + out.carbsG + out.fatG;
+    if (mass > 105) {
+      const k = 105 / mass;
+      out.proteinG = Math.round(out.proteinG * k * 10) / 10;
+      out.carbsG = Math.round(out.carbsG * k * 10) / 10;
+      out.fatG = Math.round(out.fatG * k * 10) / 10;
+      if (out.fibreG != null) out.fibreG = Math.min(out.fibreG, out.carbsG);
+    }
+  }
+  if (out.proteinG != null && out.carbsG != null && out.fatG != null) {
+    const derived = atwaterKcal({
+      proteinG: out.proteinG,
+      carbsG: out.carbsG,
+      fatG: out.fatG,
+      fibreG: out.fibreG ?? 0,
+    });
+    if (
+      out.kcal == null ||
+      Math.abs(out.kcal - derived) > Math.max(40, derived * 0.2)
+    ) {
+      out.kcal = derived;
+    }
+  }
+  return out;
+}
 
 const FOOD_MAP = new Map(MEAL_FOODS.map((f) => [f.key, f]));
 
@@ -255,13 +325,44 @@ function clamp(n: number, lo: number, hi: number): number {
  * Returns the surviving items plus how many were dropped, so the caller
  * can fail loud when nothing survives.
  */
+/** Largest plausible VISIBLE portion of one item on one plate.
+ *  An AI estimate beyond this is a portion hallucination (1000g of
+ *  egg, 500g of oil): it is capped and flagged, and the user can
+ *  still edit grams upward before saving if the plate really was
+ *  that large. */
+const PORTION_CAP_OVERRIDES: Record<string, number> = {
+  egg_whole: 300, // ~6 eggs
+  egg_white: 200,
+  white_bread: 160, whole_wheat_bread: 160, // ~4 slices
+  roti_chapati: 200, naan: 270, tortilla_flour: 200,
+  avocado: 300, banana: 360, apple: 400, orange: 390, mango: 400,
+  olive_oil: 60, cooking_oil_ghee: 60, butter: 60,
+  mayonnaise: 80, ketchup: 80, curry_sauce: 300,
+  cheddar: 150, mozzarella: 150, paneer: 300,
+  whey_protein_powder: 90, protein_bar: 180,
+  bacon: 120, sausage: 300, ham_deli: 200,
+  almonds: 150, mixed_nuts: 150, peanut_butter: 128,
+  oats_dry: 150, breakfast_cereal: 150, chocolate: 200, cookies: 200,
+  cola: 1000, orange_juice: 750, milk_whole: 750, milk_skim: 750,
+};
+const PORTION_CAP_BY_CATEGORY: Record<string, number> = {
+  protein: 600, grain: 650, dairy: 600, vegetable: 650, fruit: 500,
+  legume: 650, fat: 150, sauce: 250, prepared: 850, sweet: 300, drink: 1000,
+};
+export function plausibleMaxGrams(food: MealFood): number {
+  return (
+    PORTION_CAP_OVERRIDES[food.key] ??
+    PORTION_CAP_BY_CATEGORY[food.category] ??
+    650
+  );
+}
+
 export function validateMealItems(raw: unknown): {
   items: MealItemInput[];
   dropped: number;
 } {
   if (!Array.isArray(raw)) return { items: [], dropped: 0 };
-  const items: MealItemInput[] = [];
-  // Items past the cap are dropped too — say so in the count.
+  const merged = new Map<string, MealItemInput>();
   let dropped = Math.max(0, raw.length - MAX_MEAL_ITEMS);
   for (const entry of raw.slice(0, MAX_MEAL_ITEMS)) {
     const e = (typeof entry === "object" && entry !== null ? entry : {}) as Record<
@@ -273,25 +374,39 @@ export function validateMealItems(raw: unknown): {
       dropped += 1;
       continue;
     }
-    const estimate = clamp(est, 1, MAX_GRAMS_PER_ITEM);
+    const food = foodByKey(e.foodKey) as MealFood;
+    const cap = plausibleMaxGrams(food);
+    const capped = est > cap;
+    const estimate = clamp(est, 1, cap);
     const lowRaw = finiteNum(e.gramsLow);
     const highRaw = finiteNum(e.gramsHigh);
-    // A missing bound collapses to the estimate (range of zero width is
-    // honest); a present-but-swapped pair is sorted.
-    let low = lowRaw === null ? estimate : clamp(lowRaw, 1, MAX_GRAMS_PER_ITEM);
-    let high = highRaw === null ? estimate : clamp(highRaw, 1, MAX_GRAMS_PER_ITEM);
+    let low = lowRaw === null ? estimate : clamp(lowRaw, 1, cap);
+    let high = highRaw === null ? estimate : clamp(highRaw, 1, cap);
     if (low > high) [low, high] = [high, low];
     const conf = finiteNum(e.confidence);
-    const gramsLow = Math.round(low);
-    const gramsHigh = Math.round(high);
-    const gramsEstimate = Math.round(clamp(estimate, low, high));
     const portionConfRaw = finiteNum(e.portionConfidence);
-    const relWidth = (gramsHigh - gramsLow) / Math.max(gramsEstimate, 1);
-    const portionConfidence =
+    const relWidth = (high - low) / Math.max(estimate, 1);
+    let portionConfidence =
       portionConfRaw === null
         ? Math.round(clamp(0.85 - relWidth * 0.5, 0.1, 0.85) * 100) / 100
         : Math.round(clamp(portionConfRaw, 0, 1) * 100) / 100;
-    items.push({
+    if (capped) portionConfidence = Math.min(portionConfidence, 0.35);
+    // A photo portion is never exact: enforce an honest minimum
+    // range width. Narrower AI ranges are widened, not trusted.
+    const minHalfWidth =
+      portionConfidence >= 0.8 ? 0.12 : portionConfidence >= 0.6 ? 0.18 : 0.28;
+    low = Math.min(low, estimate * (1 - minHalfWidth));
+    high = Math.max(high, estimate * (1 + minHalfWidth));
+    const gramsEstimate = Math.round(estimate);
+    const gramsLow = Math.max(1, Math.round(Math.min(low, gramsEstimate)));
+    const gramsHigh = Math.round(
+      clamp(Math.max(high, gramsEstimate), gramsEstimate, cap * 1.25)
+    );
+    const baseNotes = typeof e.notes === "string" ? e.notes.slice(0, 160) : "";
+    const notes = capped
+      ? `${baseNotes ? `${baseNotes} ` : ""}Portion capped to a plausible visible serving; edit grams if the plate was larger.`.slice(0, 220)
+      : baseNotes;
+    const item: MealItemInput = {
       foodKey: e.foodKey,
       gramsLow,
       gramsEstimate,
@@ -299,16 +414,36 @@ export function validateMealItems(raw: unknown): {
       portionConfidence,
       confidence:
         conf === null ? null : round1(clamp(conf, 0, 1) * 100) / 100,
-      notes: typeof e.notes === "string" ? e.notes.slice(0, 200) : "",
+      notes,
       hiddenIngredients: Array.isArray(e.hiddenIngredients)
         ? e.hiddenIngredients
             .filter((h): h is string => typeof h === "string")
             .map((h) => h.slice(0, 60))
             .slice(0, 6)
         : [],
-    });
+    };
+    const prior = merged.get(item.foodKey);
+    if (!prior) {
+      merged.set(item.foodKey, item);
+    } else {
+      // Same food listed twice is one portion, not two plates.
+      prior.gramsLow += item.gramsLow;
+      prior.gramsEstimate = Math.min(cap, prior.gramsEstimate + item.gramsEstimate);
+      prior.gramsHigh = Math.min(Math.round(cap * 1.25), prior.gramsHigh + item.gramsHigh);
+      prior.portionConfidence = Math.min(prior.portionConfidence, item.portionConfidence);
+      prior.confidence =
+        prior.confidence === null || item.confidence === null
+          ? (prior.confidence ?? item.confidence)
+          : Math.min(prior.confidence, item.confidence);
+      prior.hiddenIngredients = [
+        ...new Set([...prior.hiddenIngredients, ...item.hiddenIngredients]),
+      ].slice(0, 6);
+      if (item.notes && !prior.notes.includes(item.notes)) {
+        prior.notes = `${prior.notes} ${item.notes}`.trim().slice(0, 220);
+      }
+    }
   }
-  return { items, dropped };
+  return { items: [...merged.values()], dropped };
 }
 
 /** Deterministic nutrient ranges for validated items. */
