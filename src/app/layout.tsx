@@ -25,7 +25,7 @@ const archivo = Fraunces({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   applicationName: "MewMax",
-  title: "MewMax: AI PSL Score",
+  title: "MewMax — AI PSL Face Score & Food Scan App",
   description:
     "Get your AI PSL score out of 8 and Potential from front and side photos. Personalised protocols and an AI coach build your day around your weakest signals.",
   alternates: { canonical: "/" },
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     url: "/",
-    title: "MewMax: AI PSL Score",
+    title: "MewMax — AI PSL Face Score & Food Scan App",
     description:
       "Get your AI PSL score out of 8 and Potential from front and side photos. Personalised protocols and an AI coach build your day around your weakest signals.",
     siteName: "MewMax",
@@ -52,7 +52,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "MewMax: AI PSL Score",
+    title: "MewMax — AI PSL Face Score & Food Scan App",
     description:
       "Get your AI PSL score out of 8 and Potential from front and side photos. Personalised protocols and an AI coach build your day around your weakest signals.",
   },
@@ -60,10 +60,44 @@ export const metadata: Metadata = {
 
 const websiteJsonLd = {
   "@context": "https://schema.org",
-  "@type": "WebSite",
-  name: "MewMax",
-  alternateName: "MewMax AI",
-  url: `${SITE_URL}/`,
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#organization`,
+      name: "MewMax",
+      url: `${SITE_URL}/`,
+      logo: `${SITE_URL}/icon`,
+      sameAs: ["https://discord.gg/jgqW2257y"],
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      name: "MewMax",
+      alternateName: "MewMax AI",
+      url: `${SITE_URL}/`,
+      publisher: { "@id": `${SITE_URL}/#organization` },
+      inLanguage: "en",
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${SITE_URL}/#app`,
+      name: "MewMax",
+      alternateName: "MewMax AI",
+      applicationCategory: "HealthApplication",
+      operatingSystem: "Android, iOS",
+      url: `${SITE_URL}/`,
+      description:
+        "MewMax scans your face for an AI PSL score out of 8 and Potential, scans food for calories and macros, and builds a daily looksmaxxing routine with an AI coach.",
+      publisher: { "@id": `${SITE_URL}/#organization` },
+      featureList: [
+        "AI PSL face score out of 8",
+        "Potential score",
+        "AI food and meal scanning",
+        "Daily personalised routine",
+        "AI coach",
+      ],
+    },
+  ],
 };
 
 export default function RootLayout({
