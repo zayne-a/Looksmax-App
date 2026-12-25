@@ -11,6 +11,12 @@
 // deduped key, deterministically) is borrowed, so meal traffic can
 // affect at most one face-scan project. Barcode mode uses no AI.
 //
+// Photo transport: R2 direct (mealKey from /api/meal-upload-url,
+// fetched server-side, object ALWAYS deleted after the request —
+// privacy, meal photos are never kept) or base64 photoBase64
+// fallback. Ownership is proven from the key prefix
+// meals/<userId>/<mealRequestId>/ before any fetch or delete.
+//
 // Cost guards: premium/admin only, 6 photo analyses per user per day
 // (persisted best-effort in daily_logs.answers[meal_ai_count_<day>]
 // plus an in-memory counter), and an in-memory per-user photo-hash
@@ -23,13 +29,16 @@ import {
   MEAL_FOODS,
   computeMeal,
   mealAiCountKey,
-  nutrientsForGrams,
-  per100FromServing,
-  roundNutrients,
   validateMealItems,
   type Nutrients,
 } from "@/lib/meal-foods";
 import { hedgedAttempts } from "@/lib/gemini-hedge";
+import {
+  cloudflareReadiness,
+  deleteR2Object,
+  fetchR2ObjectBase64,
+  isValidMealKey,
+} from "@/lib/cloudflare-edge";
 import {
   MEAL_FALLBACK_MODEL,
   MEAL_LEAD_MODEL,
@@ -41,6 +50,8 @@ export const maxDuration = 60;
 
 const DAILY_PHOTO_CAP = 6;
 const MAX_PHOTO_CHARS = 4_000_000;
+/** R2 object byte cap: the same budget as base64 (chars x 3/4). */
+const MAX_MEAL_PHOTO_BYTES = Math.floor((MAX_PHOTO_CHARS * 3) / 4);
 const ATTEMPT_TIMEOUT_MS = 30_000;
 const MAX_KEYS_PER_REQUEST = 4;
 const KEY_COOLDOWN_MS = 60_000;
@@ -56,7 +67,12 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 function err(error: string, detail: string, status: number): NextResponse {
-  return NextResponse.json({ ok: false, error, detail }, { status });
+  // Structured error: `error` and `code` carry the same machine
+  // code (score routes use `code`, meal clients read `error`).
+  return NextResponse.json(
+    { ok: false, error, code: error, detail },
+    { status, headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 // ---------- Auth / entitlement (same shape as /api/coach, /api/score-ai) ----------
@@ -472,11 +488,12 @@ Rules:
 - If a visible food has no exact key, use the closest generic key and say so in notes. Never invent a key.
 - For each item give gramsLow, gramsEstimate, gramsHigh: your honest portion range for what is on the plate, edible portion only. The range must be wide enough to cover your real uncertainty (photo portion estimates are rough) — a too-narrow range is a wrong answer.
 - confidence is 0..1 for the identification itself.
+- portionConfidence is 0..1 for the gram estimate only (how sure you are of the portion size, separate from what the food is). A heaped/mixed/occluded portion is low; a single countable item is high.
 - hiddenIngredients: things likely present but not clearly visible (cooking oil, butter, sauce, sugar in a drink). List them; do not add them as separate items unless clearly a major component.
 - If the photo shows no food, return isFood false and an empty items array.
 - uncertainty: one short sentence on what most limits accuracy here (hidden oil, portion depth, mixed dish...).
 
-Return exactly: { "isFood": true|false, "items": [{ "foodKey": "...", "gramsLow": n, "gramsEstimate": n, "gramsHigh": n, "confidence": 0..1, "notes": "...", "hiddenIngredients": ["..."] }], "uncertainty": "..." }`;
+Return exactly: { "isFood": true|false, "items": [{ "foodKey": "...", "gramsLow": n, "gramsEstimate": n, "gramsHigh": n, "confidence": 0..1, "portionConfidence": 0..1, "notes": "...", "hiddenIngredients": ["..."] }], "uncertainty": "..." }`;
 
 // ---------- Label mode ----------
 
@@ -485,7 +502,7 @@ const LABEL_SYSTEM = `You read a nutrition label photo (OCR) for a nutrition tra
 Rules:
 - productName: as printed, or null.
 - servingGrams: the printed serving size in grams (convert ml to grams 1:1 for drinks), or null.
-- per100 and perServing: each { "kcal": n|null, "proteinG": n|null, "carbsG": n|null, "fatG": n|null, "sodiumMg": n|null } transcribed from the matching printed column, or null if that column is not printed.
+- per100 and perServing: each { "kcal": n|null, "proteinG": n|null, "carbsG": n|null, "fatG": n|null, "fibreG": n|null, "sodiumMg": n|null } transcribed (fibre = dietary fibre / fiber as printed) from the matching printed column, or null if that column is not printed.
 - Energy printed in kJ only: convert kcal = kJ / 4.184.
 - Salt printed instead of sodium: sodiumMg = salt grams x 400 (sodium = salt / 2.5). If sodium is printed directly, use it as printed (convert g to mg).
 - confidence is 0..1 for how legible the label was overall.
@@ -511,6 +528,7 @@ function validateNutrientBlock(
     proteinG: pick(o.proteinG, max.macro),
     carbsG: pick(o.carbsG, max.macro),
     fatG: pick(o.fatG, max.macro),
+    fibreG: pick(o.fibreG ?? o.fiberG, max.macro),
     sodiumMg: pick(o.sodiumMg, 40000),
   };
   return Object.values(block).some((v) => v !== null) ? block : null;
@@ -519,6 +537,9 @@ function validateNutrientBlock(
 function isComplete(
   b: Partial<Record<keyof Nutrients, number | null>> | null
 ): b is Nutrients {
+  // Core five complete; fibre may legitimately be unprinted on a
+  // label, so it never blocks derivation — it stays null (unknown),
+  // never silently zero.
   return (
     b !== null &&
     b.kcal != null &&
@@ -527,6 +548,26 @@ function isComplete(
     b.fatG != null &&
     b.sodiumMg != null
   );
+}
+
+type NutrientBlock = Partial<Record<keyof Nutrients, number | null>>;
+
+/** Scale a possibly-partial block, preserving nulls as unknown. */
+function scaleBlock(block: NutrientBlock, factor: number): NutrientBlock {
+  const out: NutrientBlock = {};
+  for (const [k, v] of Object.entries(block) as [keyof Nutrients, number | null][]) {
+    out[k] =
+      v === null
+        ? null
+        : k === "kcal" || k === "sodiumMg"
+          ? Math.round(v * factor)
+          : Math.round(v * factor * 10) / 10;
+  }
+  return out;
+}
+
+function roundBlock(block: NutrientBlock): NutrientBlock {
+  return scaleBlock(block, 1);
 }
 
 // ---------- Barcode mode (Open Food Facts, no AI, no quota) ----------
@@ -619,6 +660,7 @@ async function barcodeLookup(code: string): Promise<NextResponse> {
     proteinG: bounded(num(n["proteins_100g"]), 100),
     carbsG: bounded(num(n["carbohydrates_100g"]), 100),
     fatG: bounded(num(n["fat_100g"]), 100),
+    fibreG: bounded(num(n["fiber_100g"]), 100),
     sodiumMg: bounded(
       sodium100g !== null
         ? Math.round(sodium100g * 1000)
@@ -643,7 +685,7 @@ async function barcodeLookup(code: string): Promise<NextResponse> {
       : null;
   const perServing =
     servingG !== null && servingG > 0 && isComplete(per100)
-      ? nutrientsForGrams(per100, servingG)
+      ? scaleBlock(per100, servingG / 100)
       : null;
   return NextResponse.json({
     ok: true,
@@ -690,6 +732,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       {
         ok: false,
         error: "pro_only",
+        code: "pro_only",
         detail: "Meal tracking is part of MewMax Pro.",
       },
       { status: 403 }
@@ -703,6 +746,46 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return err("bad_request", "Body is not JSON.", 400);
   }
 
+  // R2 transport: mealKey proves ownership by its prefix. An
+  // invalid key is rejected WITHOUT deleting (it may not be the
+  // caller's object); a valid key is deleted in the finally below
+  // on every path — success, cap, cache hit, AI failure, bad
+  // request — so a meal photo is never kept after analysis.
+  const mealKey =
+    typeof body.mealKey === "string" && body.mealKey.length > 0
+      ? body.mealKey
+      : typeof body.meal_key === "string" && body.meal_key.length > 0
+        ? body.meal_key
+        : null;
+  const mealRequestId =
+    typeof body.mealRequestId === "string" && body.mealRequestId.length > 0
+      ? body.mealRequestId
+      : typeof body.meal_request_id === "string" &&
+          body.meal_request_id.length > 0
+        ? body.meal_request_id
+        : null;
+  if (mealKey && !isValidMealKey(mealKey, ent.userId, mealRequestId)) {
+    return err(
+      "meal_key_invalid",
+      "mealKey does not belong to this user and meal request.",
+      400
+    );
+  }
+  try {
+    return await handleMealRequest(admin, ent, body, mealKey);
+  } finally {
+    if (mealKey) {
+      await deleteR2Object(mealKey, { timeoutMs: 2_500 });
+    }
+  }
+}
+
+async function handleMealRequest(
+  admin: Admin,
+  ent: { userId: string; is_admin: boolean; is_premium: boolean },
+  body: Record<string, unknown>,
+  mealKey: string | null
+): Promise<NextResponse> {
   // Barcode: explicit mode, or a barcode value alongside meal/label.
   const barcodeRaw =
     typeof body.barcode === "string" ? body.barcode.replace(/[\s-]/g, "") : "";
@@ -725,21 +808,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!day) {
     return err("bad_request", "day must be today's date as YYYY-MM-DD.", 400);
   }
-  const photoBase64 = typeof body.photoBase64 === "string" ? body.photoBase64 : "";
-  if (!photoBase64 || !/^[A-Za-z0-9+/=]+$/.test(photoBase64)) {
-    return err("bad_request", "photoBase64 (base64 image) is required.", 400);
-  }
-  if (photoBase64.length > MAX_PHOTO_CHARS) {
-    return err("bad_request", "Photo too large.", 400);
-  }
-  const mimeType =
-    typeof body.mimeType === "string" && MIME_TYPES.includes(body.mimeType)
-      ? body.mimeType
-      : null;
-  if (!mimeType) {
-    return err("bad_request", "mimeType must be image/jpeg, image/png or image/webp.", 400);
-  }
-
   const keySelection = getMealKeySelection();
   if (keySelection.keys.length === 0) {
     return err(
@@ -747,6 +815,73 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       "Meal AI is not configured yet (no meal or main Gemini keys). Barcode lookup still works.",
       503
     );
+  }
+
+  // Resolve the photo: R2 mealKey wins when both are sent (the
+  // object is deleted by the caller's finally either way); base64
+  // photoBase64 is the preserved fallback.
+  const transport = mealKey ? "r2" : "base64";
+  const bodyMimeType =
+    typeof body.mimeType === "string" && MIME_TYPES.includes(body.mimeType)
+      ? body.mimeType
+      : null;
+  let photoBase64: string;
+  let mimeType: string;
+  if (mealKey) {
+    if (!cloudflareReadiness().r2) {
+      return err(
+        "r2_unavailable",
+        "R2 meal upload not configured; use base64.",
+        503
+      );
+    }
+    const fetched = await fetchR2ObjectBase64(mealKey, {
+      maxBytes: MAX_MEAL_PHOTO_BYTES,
+      timeoutMs: 10_000,
+    });
+    if (!fetched.ok) {
+      if (fetched.code === "payload_too_large") {
+        return err(
+          "meal_photo_too_large",
+          "Meal photo too large; resize and retry.",
+          413
+        );
+      }
+      if (fetched.code === "r2_unavailable") {
+        return err(
+          "r2_unavailable",
+          "R2 meal upload not configured; use base64.",
+          503
+        );
+      }
+      return err(
+        "meal_photo_fetch_failed",
+        "Could not fetch the meal photo from R2; re-upload or use base64.",
+        502
+      );
+    }
+    photoBase64 = fetched.base64;
+    mimeType =
+      fetched.contentType && MIME_TYPES.includes(fetched.contentType)
+        ? fetched.contentType
+        : (bodyMimeType ?? "image/jpeg");
+  } else {
+    photoBase64 =
+      typeof body.photoBase64 === "string" ? body.photoBase64 : "";
+    if (!photoBase64 || !/^[A-Za-z0-9+/=]+$/.test(photoBase64)) {
+      return err(
+        "bad_request",
+        "mealKey (R2) or photoBase64 (base64 image) is required.",
+        400
+      );
+    }
+    if (photoBase64.length > MAX_PHOTO_CHARS) {
+      return err("meal_photo_too_large", "Photo too large.", 413);
+    }
+    if (!bodyMimeType) {
+      return err("bad_request", "mimeType must be image/jpeg, image/png or image/webp.", 400);
+    }
+    mimeType = bodyMimeType;
   }
 
   // Identical photo from the same user: serve the cached result free —
@@ -762,6 +897,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       ...cached,
       day,
+      transport,
       cached: true,
       photoCountToday: null,
       dailyPhotoCap: DAILY_PHOTO_CAP,
@@ -836,6 +972,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       ok: true,
       mode,
       day,
+      transport,
       model: result.model,
       items: meal.items,
       totals: meal.totals,
@@ -866,10 +1003,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // Derive the missing side deterministically when the printed side is
   // complete and the serving size is known — arithmetic, not AI.
   if (!per100 && isComplete(perServing) && servingGrams) {
-    per100 = per100FromServing(perServing, servingGrams);
+    per100 = scaleBlock(perServing, 100 / servingGrams);
   }
   if (!perServing && isComplete(per100) && servingGrams) {
-    perServing = nutrientsForGrams(per100, servingGrams);
+    perServing = scaleBlock(per100, servingGrams / 100);
   }
   if (parsed.readable === false || (!per100 && !perServing)) {
     return err(
@@ -883,17 +1020,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     ok: true,
     mode,
     day,
+    transport,
     model: result.model,
     productName:
       typeof parsed.productName === "string"
         ? parsed.productName.slice(0, 120)
         : null,
     servingGrams,
-    per100: per100 && isComplete(per100) ? roundNutrients(per100) : per100,
-    perServing:
-      perServing && isComplete(perServing)
-        ? roundNutrients(perServing)
-        : perServing,
+    per100: per100 ? roundBlock(per100) : per100,
+    perServing: perServing ? roundBlock(perServing) : perServing,
     confidence:
       typeof confRaw === "number" && Number.isFinite(confRaw)
         ? Math.min(1, Math.max(0, Math.round(confRaw * 100) / 100))
