@@ -21,7 +21,7 @@
 //   - EVERYTHING matters, including fat. A 2 earns a 2 and a 7.9
 //     earns a 7.9 — the face earns its number from what the AI sees
 //     and what the measurements show. No PSL floor (only the 0.5
-//     scale bound); Potential stays banded 5–7.5.
+//     scale bound); Potential is soft biased higher, usually 6–7, capped 7.5.
 //
 // WHY NOT 50/50 ANY MORE (v5 final report, agent b2b420a4): the AI
 // half reversed the geometry verdict on the fat-face tie (geometry
@@ -109,9 +109,9 @@
 //
 // POTENTIAL (Zayne 2026-11-14, corrected 23:00 IST): derived FROM
 // THE SCORES (structured: currentEstimate + headroom, anchored to
-// the blended PSL), banded 5–7.5 by clampPotential (Zayne
-// 2026-11-15: Potential ALWAYS lands 5–7.5, above the score — it
-// boosts confidence). Unblurred for everyone, returned in both modes.
+// the blended PSL), soft biased by biasedPotential (Zayne
+// 2026-12-25: usually around 6–7 from fixable levers, no hard
+// floor, above the score, capped 7.5). Unblurred for everyone, returned in both modes.
 //
 // LEGACY FIELDS: gPart/aPart are still computed the OLD 50/50 way
 // (geometry half + AI mean/25) and returned for plan-ai + old
@@ -146,6 +146,7 @@ import {
   type ScanErrorCode,
 } from "../../../lib/score-reliability";
 import { calibrateLiteEntries } from "../../../lib/score-calibration";
+import { biasedPotential } from "../../../lib/potential";
 import {
   cloudflareReadiness,
   deleteR2Object,
@@ -279,28 +280,6 @@ const BOUND_STRONG_BONE = 75;
 const BOUND_STRONG_FLOOR = 4.0;
 const BOUND_WEAK_BONE = 65;
 const BOUND_WEAK_CAP = 5.5;
-
-// POTENTIAL BAND (Zayne 2026-11-15): Potential ALWAYS lands between
-// 5 and 7.5 — it boosts confidence. It also stays above the PSL
-// score. Edge: a face already at 7.5+ cannot be both above its score
-// and at-or-under the cap, so Potential equals the score there
-// ("you're already at your potential").
-const POTENTIAL_MIN = 5;
-const POTENTIAL_MAX = 7.5;
-const POTENTIAL_MARGIN = 0.1;
-
-/** Band a computed Potential value into [5, 7.5] and above `score`
- *  (null when no score base exists — band only, no margin). */
-function clampPotential(value: number, score: number | null): number {
-  if (!Number.isFinite(value)) value = POTENTIAL_MIN;
-  if (score !== null && !Number.isFinite(score)) score = null;
-  if (score !== null && score >= POTENTIAL_MAX) return round2(score);
-  const lo =
-    score === null
-      ? POTENTIAL_MIN
-      : Math.max(POTENTIAL_MIN, round2(score + POTENTIAL_MARGIN));
-  return round2(clamp(value, lo, POTENTIAL_MAX));
-}
 
 /** keyIndex → cooldown-until (epoch ms). Module-level: persists across
  *  requests in a warm serverless instance. */
@@ -1076,14 +1055,14 @@ function assembleHybrid(
  *   3. The model's stated value, as parsed (no components at all).
  * The headroom is always the AI's own determination from the
  * scores; only the base changes. The reason is the model's own.
- * The anchored value is banded by clampPotential (Zayne 2026-11-15:
- * Potential ALWAYS lands 5–7.5, above the score).
+ * The anchored value is soft biased by biasedPotential (Zayne
+ * 2026-12-25: usually 6–7, no hard floor, above score, cap 7.5).
  */
 function anchorPotential(potential: Potential, blendedPsl: number | null): Potential {
   const { value, reason, currentEstimate, headroom } = potential;
   if (blendedPsl !== null && headroom !== null) {
     return {
-      value: clampPotential(blendedPsl + headroom, blendedPsl),
+      value: biasedPotential(blendedPsl + headroom, blendedPsl),
       reason,
       currentEstimate,
       headroom,
@@ -1091,7 +1070,7 @@ function anchorPotential(potential: Potential, blendedPsl: number | null): Poten
   }
   if (currentEstimate !== null && headroom !== null) {
     return {
-      value: clampPotential(currentEstimate + headroom, currentEstimate),
+      value: biasedPotential(currentEstimate + headroom, currentEstimate),
       reason,
       currentEstimate,
       headroom,
@@ -1099,7 +1078,7 @@ function anchorPotential(potential: Potential, blendedPsl: number | null): Poten
   }
   return value === null
     ? potential
-    : { value: clampPotential(value, null), reason, currentEstimate, headroom };
+    : { value: biasedPotential(value, null), reason, currentEstimate, headroom };
 }
 
 /** NativeMode quality gate for scoring: a fast but partial reply must
