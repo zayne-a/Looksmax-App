@@ -7,6 +7,7 @@ const product: [string, string][] = [
   ["Creator templates", "/creator"],
   ["Creator portal", "/portal"],
   ["Guides", "/guides"],
+  ["Blog", "/blog"],
   ["Toolbox and calculators", "/calculators"],
   ["The Vault glossary", "/vault"],
   ["Learn PSL", "/learn"],

@@ -6,8 +6,8 @@ import ThemeToggle from "@/components/ThemeToggle";
 const links=[
  {href:"/how-the-scan-works",label:"The scan"},
  {href:"/guides",label:"Guides"},
+ {href:"/blog",label:"Blog"},
  {href:"/calculators",label:"Toolbox"},
- {href:"/#app",label:"Pricing"},
 ];
 const learnLinks=[
  {href:"/learn/psl-scale",label:"PSL scoring"},
@@ -22,8 +22,8 @@ const mobileLinks=[
  {href:"/learn",label:"Learn PSL"},
  {href:"/vault",label:"Vault"},
  {href:"/guides",label:"Guides"},
+ {href:"/blog",label:"Blog"},
  {href:"/calculators",label:"Toolbox"},
- {href:"/#app",label:"Pricing"},
  {href:"/#creators",label:"Creators"},
 ];
 
