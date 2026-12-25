@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
-import { AppProvider } from "@/lib/store";
 import SiteChrome from "@/components/SiteChrome";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -86,12 +85,10 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
         />
         <ThemeApplier />
-        <AppProvider>
-          <AppSettingsGate>
-            <SiteChrome navbar={<Navbar />} footer={<Footer />}>{children}</SiteChrome>
-            <DeferredSupportChat />
-          </AppSettingsGate>
-        </AppProvider>
+        <AppSettingsGate>
+          <SiteChrome navbar={<Navbar />} footer={<Footer />}>{children}</SiteChrome>
+          <DeferredSupportChat />
+        </AppSettingsGate>
       </body>
     </html>
   );

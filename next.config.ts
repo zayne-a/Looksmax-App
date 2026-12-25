@@ -31,7 +31,13 @@ const nextConfig: NextConfig = {
     ];
   },
   cacheComponents: true,
-  partialPrefetching: true,
+  // Static public site: full-route prefetch, not partial shells.
+  // Partial mode left navigation-stage RSC fetches after click
+  // and duplicate shell+per-link prefetches (measured 2026-12-25).
+  partialPrefetching: false,
+  experimental: {
+    staleTimes: { dynamic: 30, static: 1800 },
+  },
   turbopack: {
     rules: {
       "*.css": {

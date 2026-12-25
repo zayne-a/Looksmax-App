@@ -15,7 +15,7 @@ export default function LearnHub(){
   {LEARN_CATEGORIES.map(cat=>(<section key={cat} className="mt-14">
    <h2 className="font-display text-2xl font-semibold tracking-tight">{cat}</h2>
    <div className="mt-5 grid gap-px overflow-hidden rounded-3xl border border-white/10 bg-white/10 sm:grid-cols-2 lg:grid-cols-3">
-    {LEARN.filter(x=>x.category===cat).map(x=>(<Link prefetch={false} key={x.slug} href={`/learn/${x.slug}`} className="group bg-ink-2 p-6 transition hover:bg-ink-3">
+    {LEARN.filter(x=>x.category===cat).map(x=>(<Link key={x.slug} href={`/learn/${x.slug}`} className="group bg-ink-2 p-6 transition hover:bg-ink-3">
       <h3 className="font-display text-lg font-semibold group-hover:text-gold">{x.title}</h3>
       <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted">{x.definition}</p>
       <span className="mt-4 block text-sm font-semibold text-gold">Read →</span></Link>))}

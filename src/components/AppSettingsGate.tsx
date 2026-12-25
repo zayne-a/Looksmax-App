@@ -25,7 +25,8 @@ function useGateSettings(): GateSettings {
   useEffect(() => {
     if (gateCache) return;
     let live = true;
-    // Low priority: never compete with page assets/navigation.
+    const load = () => {
+    // Low priority + idle: never compete with page assets/navigation.
     fetch("/api/settings", { priority: "low" } as RequestInit)
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
@@ -50,8 +51,16 @@ function useGateSettings(): GateSettings {
         if (live) setSettings(gateCache);
       })
       .catch(() => {});
+    };
+    const idle = window.requestIdleCallback?.bind(window);
+    let idleId: number | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (idle) idleId = idle(load, { timeout: 3000 });
+    else timer = setTimeout(load, 1500);
     return () => {
       live = false;
+      if (idleId !== null) window.cancelIdleCallback?.(idleId);
+      if (timer) clearTimeout(timer);
     };
   }, []);
   return settings;

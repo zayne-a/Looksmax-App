@@ -13,10 +13,10 @@ export default function DeferredSupportChat() {
   useEffect(() => {
     const idle = window.requestIdleCallback?.bind(window);
     if (idle) {
-      const id = idle(() => setReady(true), { timeout: 2500 });
+      const id = idle(() => setReady(true), { timeout: 6000 });
       return () => window.cancelIdleCallback?.(id);
     }
-    const timer = setTimeout(() => setReady(true), 2000);
+    const timer = setTimeout(() => setReady(true), 5000);
     return () => clearTimeout(timer);
   }, []);
   return ready ? <SupportChat /> : null;

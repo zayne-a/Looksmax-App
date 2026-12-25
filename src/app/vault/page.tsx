@@ -24,7 +24,7 @@ export default function VaultIndex() {
       <h2 className="font-display mt-16 text-3xl font-semibold tracking-tight">Method guides</h2>
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {VAULT_ALL_GUIDES.map((g) => (
-          <Link prefetch={false} key={g.slug} href={`/vault/guides/${g.slug}`} className="rounded-3xl border border-white/10 bg-ink-2 p-6 transition hover:border-gold/40">
+          <Link key={g.slug} href={`/vault/guides/${g.slug}`} className="rounded-3xl border border-white/10 bg-ink-2 p-6 transition hover:border-gold/40">
             <p className="text-xs font-bold uppercase tracking-wide text-gold">{g.topic} · {g.readMins} min{g.warning ? " · safety first" : ""}</p>
             <h3 className="font-display mt-2 text-xl font-semibold">{g.title}</h3>
             <p className="mt-2 text-sm leading-relaxed text-muted">{g.blurb}</p>

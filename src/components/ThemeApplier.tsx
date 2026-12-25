@@ -28,6 +28,7 @@ function clear() {
   delete root.dataset.themeApplied;
 }
 
+let themeFetchedAt = 0;
 export default function ThemeApplier() {
   const pathname = usePathname();
   useEffect(() => {
@@ -35,8 +36,13 @@ export default function ThemeApplier() {
       clear();
       return;
     }
+    // Fetch once per session, revalidate at most every 5 minutes.
+    // Previously every route change refetched /api/theme twice,
+    // competing with the navigation RSC request.
+    if (Date.now() - themeFetchedAt < 300_000) return;
+    themeFetchedAt = Date.now();
     let live = true;
-    fetch("/api/theme")
+    fetch("/api/theme", { priority: "low" } as RequestInit)
       .then((r) => (r.ok ? r.json() : null))
       .then((json: { vars?: Record<string, string> } | null) => {
         if (!live || !json?.vars) return;
