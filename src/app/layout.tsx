@@ -86,6 +86,9 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
         />
         <ThemeApplier />
+        {process.env.NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN ? (
+          <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: process.env.NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN })} />
+        ) : null}
         <AppSettingsGate>
           <SiteChrome navbar={<Navbar />} footer={<Footer />}>{children}</SiteChrome>
           <DeferredSupportChat />

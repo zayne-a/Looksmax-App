@@ -1,0 +1,45 @@
+# Cloudflare and R2 improvements, no full migration
+
+Vercel stays origin. Cloudflare layers on top. Every item below is
+env-flagged in src/lib/cloudflare-edge.ts and disabled until set.
+
+## Live in code now
+- Readiness flags in admin control API: apiToken, accountId, r2,
+  r2PublicMedia, turnstile, turnstileEnforced, webAnalytics.
+- mediaUrl(): /images/* rewrites to NEXT_PUBLIC_MEDIA_BASE_URL
+  (R2 custom domain media.mewmax.xyz) when set, zero egress.
+- R2 SigV4 presigned PUT/GET, no SDK. Scan design: phone uploads
+  front/side direct to private bucket, server reads by key, object
+  deleted after scoring. Kills base64 through Vercel and 4.5MB wall.
+- Turnstile verify helper, enforced only with TURNSTILE_ENFORCE=1.
+- Cloudflare Web Analytics beacon in layout when token env set.
+- Next image AVIF/WebP, remote patterns media.mewmax.xyz, *.r2.dev.
+
+## Exact setup, in order
+1. Cloudflare zone mewmax.xyz, nameservers at Hostinger.
+2. Vercel domains mewmax.xyz, www, ad.mewmax.xyz. DNS to Vercel,
+   SSL Full Strict, cache rules in cloudflare-front-door.md.
+3. R2: create private bucket mewmax-private and public bucket
+   mewmax-media. R2 API token Object Read and Write, scoped.
+   Vercel env: CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID,
+   R2_SECRET_ACCESS_KEY, R2_BUCKET=mewmax-private.
+4. Public media: connect media.mewmax.xyz to mewmax-media,
+   copy public/images into bucket under images/, set
+   NEXT_PUBLIC_MEDIA_BASE_URL=https://media.mewmax.xyz, redeploy,
+   verify, then images serve from R2 edge.
+5. Scan direct upload: native build requests signed URLs from a
+   new authenticated API route using r2ScanUploadUrls, PUTs photos,
+   sends keys plus scan_request_id. Server GETs, scores, deletes.
+   Keep base64 path as fallback until phone proof passes.
+6. Turnstile: create widget for mewmax.xyz, set site and secret
+   keys, ship client widget on support/contact, then
+   TURNSTILE_ENFORCE=1.
+7. Web Analytics: add site in Cloudflare, set
+   NEXT_PUBLIC_CF_WEB_ANALYTICS_TOKEN, redeploy.
+8. Access: protect ad.mewmax.xyz, owner email only, then
+   ADMIN_HOSTS=ad.mewmax.xyz and ADMIN_HOST_ENFORCEMENT=on.
+
+## Checked 2026-12-25
+Local Cloudflare token is active but has no R2 permission and sees
+no zones. It cannot create buckets or DNS. New scoped token or
+dashboard steps above are required. No credentials invented.

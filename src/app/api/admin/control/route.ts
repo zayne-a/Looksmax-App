@@ -1,3 +1,4 @@
+import { cloudflareReadiness } from "@/lib/cloudflare-edge";
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { requireAdmin, type AdminClient } from "@/lib/admin-api";
@@ -194,7 +195,7 @@ export async function GET(req: Request) {
   const [links, dnsCurrent, dnsAi, dnsApp] = await Promise.all([
     Promise.all(LINK_TARGETS.map(async (l) => ({ ...l, ...(await timedFetch(l.url)) }))),
     dnsCheck(SITE_HOST),
-    dnsCheck("mewmax.ai"),
+    dnsCheck("mewmax.xyz"),
     dnsCheck("mewmax.app"),
   ]);
 
@@ -246,16 +247,17 @@ export async function GET(req: Request) {
       cloudflareConfigured: Boolean(
         process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN
       ),
+      cloudflare: cloudflareReadiness(),
       engineForceEnv: process.env.SCORE_ENGINE_FORCE ?? null,
       adminHostEnforced: adminHostEnforced(),
       adminHosts: allowedAdminHosts(),
     },
     domains: [
       { host: SITE_HOST, role: "Live website + API", state: "live", dns: dnsCurrent, ssl: "Vercel managed" },
-      { host: "mewmax.ai", role: "Planned main domain", state: "not connected", dns: dnsAi, ssl: "after DNS" },
-      { host: "mewmax.app", role: "Planned spare domain", state: "not connected", dns: dnsApp, ssl: "after DNS" },
-      { host: "app.mewmax.ai", role: "Planned app/API subdomain", state: "planned", dns: null, ssl: "after DNS" },
-      { host: "ad.mewmax.ai", role: "Admin login /kv2 only here, Cloudflare Access later", state: adminHostEnforced() ? "enforced" : "transition: main host still open until DNS", dns: null, ssl: "after DNS" },
+      { host: "mewmax.xyz", role: "Launch domain, bought at Hostinger, Cloudflare DNS next", state: "not connected", dns: dnsAi, ssl: "after DNS" },
+      { host: "mewmax.app", role: "Future spare domain", state: "not connected", dns: dnsApp, ssl: "after DNS" },
+      { host: "app.mewmax.xyz", role: "Planned app/API subdomain", state: "planned", dns: null, ssl: "after DNS" },
+      { host: "ad.mewmax.xyz", role: "Admin login /kv2 only here, Cloudflare Access later", state: adminHostEnforced() ? "enforced" : "transition: main host still open until DNS", dns: null, ssl: "after DNS" },
     ],
     links,
   });

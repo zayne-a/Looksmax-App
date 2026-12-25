@@ -30,6 +30,7 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  images: { formats: ["image/avif", "image/webp"], remotePatterns: [{ protocol: "https", hostname: "media.mewmax.xyz" }, { protocol: "https", hostname: "*.r2.dev" }] },
   cacheComponents: true,
   // Static public site: full-route prefetch, not partial shells.
   // Partial mode left navigation-stage RSC fetches after click
