@@ -48,3 +48,22 @@ env-flagged in src/lib/cloudflare-edge.ts and disabled until set.
 Local Cloudflare token is active but has no R2 permission and sees
 no zones. It cannot create buckets or DNS. New scoped token or
 dashboard steps above are required. No credentials invented.
+
+## Meal photo direct upload (2026-12-25)
+- POST /api/meal-upload-url (Supabase bearer, Pro/admin only,
+  optional {mealRequestId}) -> signed PUT url + mealKey
+  meals/<userId>/<mealRequestId>/meal.jpg, maxBytes 3,000,000,
+  or 503 r2_unavailable (phone keeps base64 photoBase64).
+- POST /api/meal-ai accepts mealKey (+ optional mealRequestId;
+  ownership proven from the key prefix, mismatch = 400
+  meal_key_invalid and nothing is deleted). Server fetches with
+  the same byte cap (413 meal_photo_too_large), analyses, and
+  ALWAYS deletes the object in a finally — success, cap, cache
+  hit and AI failure alike. Meal photos are never kept.
+- Orphan safety: an upload never submitted to meal-ai is not
+  deleted by the server; set a bucket lifecycle rule expiring
+  meals/ (and scans/) after 1 day as the backstop.
+- Nutrition now carries fibreG end to end (food DB, label OCR,
+  Open Food Facts fiber_100g, day summary) and every meal item
+  carries portionConfidence (AI-stated, else derived from the
+  gram-range width). Unknown fibre on a label stays null.
