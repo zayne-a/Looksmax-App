@@ -549,6 +549,7 @@ body:not(.light) .home-v11 .eyebrow { color:#ffd84d; }
 .home-v11 .bigrings{display:flex;justify-content:center;gap:16px}
 .home-v11 .bigring{width:118px;height:118px;border-radius:50%;display:grid;place-content:center;border:11px solid #5ee8b0;background:#0b1f16}
 .home-v11 .bigring.yellow{border-color:#ffd84d}
+.home-v11 .bigring.red{border-color:#ff5a4d}
 .home-v11 .bigring b{font-size:40px;line-height:1}
 .home-v11 .bigring small{font-size:10px;letter-spacing:.1em;color:#a9c2b3;font-weight:900;margin-top:5px}
 .home-v11 .scoregrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px;text-align:left}

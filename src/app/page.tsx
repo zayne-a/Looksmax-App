@@ -100,8 +100,8 @@ export default function Home() {
               <div className="ascenddate">January 23, 2027</div>
               <div className="overall">Overall</div>
               <div className="bigrings">
-                <div className="bigring mint"><b>5.6</b><small>PSL OF 8</small></div>
-                <div className="bigring yellow"><b>5.8</b><small>POTENTIAL</small></div>
+                <div className="bigring red"><b>4.3</b><small>PSL OF 8</small></div>
+                <div className="bigring mint"><b>5.8</b><small>POTENTIAL</small></div>
               </div>
               <div className="scoregrid">
                 <div><small>EYES</small><b>6.9 <span>Good</span></b><i style={{ "--w": "86%" } as React.CSSProperties} /></div>
@@ -111,7 +111,7 @@ export default function Home() {
               </div>
               <div className="planpill">Daily plan unlocked →</div>
             </div>
-            <div className="float f1"><small>PSL</small><b>5.6</b><span>Potential 5.8</span></div>
+            <div className="float f1"><small>PSL</small><b>4.3</b><span>Potential 5.8</span></div>
             <div className="float f2">Example result</div>
           </div>
           <div className="phonewrap right">
