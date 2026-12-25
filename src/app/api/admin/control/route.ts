@@ -24,7 +24,7 @@ function forbidden() {
   return NextResponse.json({ error: "Not found" }, { status: 404 });
 }
 
-const SITE = "https://looksmax-app-ten.vercel.app";
+import { SITE_URL as SITE, SITE_HOST } from "@/lib/site-url";
 
 async function count(
   admin: AdminClient,
@@ -193,7 +193,7 @@ export async function GET(req: Request) {
 
   const [links, dnsCurrent, dnsAi, dnsApp] = await Promise.all([
     Promise.all(LINK_TARGETS.map(async (l) => ({ ...l, ...(await timedFetch(l.url)) }))),
-    dnsCheck("looksmax-app-ten.vercel.app"),
+    dnsCheck(SITE_HOST),
     dnsCheck("mewmax.ai"),
     dnsCheck("mewmax.app"),
   ]);
@@ -251,7 +251,7 @@ export async function GET(req: Request) {
       adminHosts: allowedAdminHosts(),
     },
     domains: [
-      { host: "looksmax-app-ten.vercel.app", role: "Live website + API", state: "live", dns: dnsCurrent, ssl: "Vercel managed" },
+      { host: SITE_HOST, role: "Live website + API", state: "live", dns: dnsCurrent, ssl: "Vercel managed" },
       { host: "mewmax.ai", role: "Planned main domain", state: "not connected", dns: dnsAi, ssl: "after DNS" },
       { host: "mewmax.app", role: "Planned spare domain", state: "not connected", dns: dnsApp, ssl: "after DNS" },
       { host: "app.mewmax.ai", role: "Planned app/API subdomain", state: "planned", dns: null, ssl: "after DNS" },

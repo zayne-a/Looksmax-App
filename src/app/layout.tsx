@@ -7,6 +7,7 @@ import Footer from "@/components/Footer";
 import DeferredSupportChat from "@/components/DeferredSupportChat";
 import AppSettingsGate from "@/components/AppSettingsGate";
 import ThemeApplier from "@/components/ThemeApplier";
+import { SITE_URL } from "@/lib/site-url";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -22,7 +23,7 @@ const archivo = Fraunces({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://looksmax-app-ten.vercel.app"),
+  metadataBase: new URL(SITE_URL),
   applicationName: "MewMax",
   title: "MewMax: AI PSL Score",
   description:
@@ -63,7 +64,7 @@ const websiteJsonLd = {
   "@type": "WebSite",
   name: "MewMax",
   alternateName: "MewMax AI",
-  url: "https://looksmax-app-ten.vercel.app/",
+  url: `${SITE_URL}/`,
 };
 
 export default function RootLayout({

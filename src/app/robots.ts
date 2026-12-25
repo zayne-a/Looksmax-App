@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site-url";
 export default function robots(): MetadataRoute.Robots {
  return { rules:{userAgent:"*",allow:"/",disallow:["/admin","/kv2","/portal","/api","/login","/signup"]},
-  sitemap:"https://looksmax-app-ten.vercel.app/sitemap.xml" };
+  sitemap:`${SITE_URL}/sitemap.xml` };
 }

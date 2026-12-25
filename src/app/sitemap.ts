@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { LEARN } from "@/lib/learn";
 import { VAULT_GLOSSARY, VAULT_ALL_GUIDES } from "@/lib/vault";
-const BASE="https://looksmax-app-ten.vercel.app";
+import { SITE_URL as BASE } from "@/lib/site-url";
 export default function sitemap(): MetadataRoute.Sitemap {
  const core=["","/how-the-scan-works","/learn","/vault","/guides","/calculators","/creator","/about","/contact","/privacy","/terms","/cookies"];
  return [

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { SITE_URL } from "@/lib/site-url";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LEARN, learnBySlug } from "@/lib/learn";
@@ -15,7 +16,7 @@ export default async function LearnPage({params}:{params:Promise<{slug:string}>}
  const related=x.related.map(learnBySlug).filter(Boolean);
  const jsonLd=[{"@context":"https://schema.org","@type":"Article",headline:`${x.title} explained`,description:x.definition,author:{"@type":"Organization",name:"MewMax"},publisher:{"@type":"Organization",name:"MewMax"}},
  {"@context":"https://schema.org","@type":"FAQPage",mainEntity:[{"@type":"Question",name:x.faq[0],acceptedAnswer:{"@type":"Answer",text:x.faq[1]}}]},
- {"@context":"https://schema.org","@type":"BreadcrumbList",itemListElement:[{"@type":"ListItem",position:1,name:"Learn",item:"https://looksmax-app-ten.vercel.app/learn"},{"@type":"ListItem",position:2,name:x.title,item:`https://looksmax-app-ten.vercel.app/learn/${x.slug}`}]}];
+ {"@context":"https://schema.org","@type":"BreadcrumbList",itemListElement:[{"@type":"ListItem",position:1,name:"Learn",item:`${SITE_URL}/learn`},{"@type":"ListItem",position:2,name:x.title,item:`${SITE_URL}/learn/${x.slug}`}]}];
  return(<article className="mx-auto max-w-3xl px-5 py-14 sm:px-8 lg:py-20">
   {jsonLd.map((j,i)=>(<script key={i} type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(j)}} />))}
   <nav aria-label="Breadcrumb" className="text-sm text-muted"><Link href="/learn" className="hover:text-bone">Learn</Link> <span aria-hidden>/</span> <span className="text-gold">{x.category}</span></nav>
