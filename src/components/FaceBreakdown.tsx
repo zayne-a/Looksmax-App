@@ -125,7 +125,7 @@ export default function FaceBreakdown({
         Your face, trait by trait
       </h3>
       <p className="mt-1 text-xs leading-relaxed text-muted">
-        From your latest scan — measured on your device, never uploaded.
+        From your latest scan — advanced AI reads structure, skin and proportions.
         Bars are true scores; ratios get readings, not invented grades.
       </p>
 

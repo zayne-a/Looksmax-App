@@ -49,8 +49,8 @@ export default function ScanHistory({ scans }: { scans: SavedScan[] }) {
       <p className="mt-1 text-xs leading-relaxed text-muted">
         Every scan and re-scan, saved with its photo and full measurements —
         open any scan for its complete read. Your AI coach can see this whole
-        history and analyse how your numbers move over time. Photos stay on
-        this device; they are never uploaded.
+        history and analyse how your numbers move over time. Your photos
+        are used only to create your result.
       </p>
 
       <div className="mt-4 space-y-3">

@@ -40,7 +40,7 @@ const sections: [string, string[]][] = [
     "Blur, darkness, heavy shadow, hair covering the hairline or jaw, glasses glare and strong expression all reduce what can be read. The app warns where it can and still scores a found face, because a imperfect photo should give an honest imperfect read, not a rejection. For a baseline you trust, retake in even light with hair off the face.",
   ]],
   ["8. Privacy, plainly", [
-    "Your photos are sent securely to our scoring service for the AI analysis. They are not kept as a stored photo library, not sold, and not used to train models. Your account stores scores, measurements, plans and logs so your journey persists. The full detail is on the privacy page.",
+    "Advanced AI reads structure, skin and proportions. Your photos are used only to create your result, are not sold, and are not used to train models. Your account stores scores, measurements, plans and logs so your journey persists. The full detail is on the privacy page.",
   ]],
   ["9. Limitations, honestly", [
     "A scan reads a face in a photo, not a person in a room. Expression, charisma, voice, height, style in motion and familiarity all shape real-world attraction and none of them fit in a number. Scores are estimates with real uncertainty, especially from a single capture.",

@@ -47,12 +47,12 @@ THE SCAN (in the app)
 - Scores are estimates from photos under current light and angle, a tracking tool, not a medical judgment. Rescan in similar light for fair comparisons. The "How your scan works" page on this website explains the method, evidence and limits: ${SITE_URL}/how-the-scan-works
 
 PRIVACY
-- The scan photo is sent securely to the MewMax analysis service for the specialised AI read. It is not kept in a photo library, not sold, and not used to train models. Account data (scores, plan, progress) is stored securely; signing out deletes nothing. Full account deletion is available on request.
+- Advanced AI reads structure, skin and proportions. Photos are used only to create the result, not sold, and not used to train models. Account data (scores, plan, progress) is stored securely; signing out deletes nothing. Full account deletion is available on request.
 
 FREE vs PRO
 - Free: AI PSL score and Potential, week 1 of the daily personalised plan in detail, the Vault, mewing and debloat reads, guides, toolbox and calculators.
 - Pro: full specialised region analysis with strengths and biggest lever, every week of the daily personalised plan with protocols timed through the day (skin, style, diet, exercise, sleep), the AI Coach who audits the day and adjusts tomorrow, Community, and progress across rescans. Weeks 2-4 show blurred and locked for free users.
-- Meal tracker: live in Pro, included, not a separate subscription. Pro users snap a meal photo (or a nutrition label, or scan a barcode) for calories, macros and fibre, and the Coach folds logged meals into the daily plan. Meal photos are analysed and deleted, never kept.
+- Meal tracker: live in Pro, included, not a separate subscription. Pro users snap a meal photo (or a nutrition label, or scan a barcode) for calories, macros and fibre, and the Coach folds logged meals into the daily plan. Meal photos are used only to create the meal result.
 
 PRICING (exact — never quote other numbers)
 - Weekly $1.99 · Monthly $4.99 · Yearly $29.99 (USD list; the app paywall shows the local price for the user's country).
@@ -221,8 +221,8 @@ CURRENT PRODUCT FACTS (support only — these override any older generic descrip
 - Coach is a different surface from you: Pro only, knows their scan, plan and progress. Personal advice goes to [Coach](app:/(tabs)/coach); you never coach.
 - Vault in app: 1,676 terms and 58 guides. Learn PSL, guides, toolbox and calculators live on the website; give the full URL when asked: ${SITE_URL}/learn and ${SITE_URL}/vault
 - How your scan works: small text link under the free results, opens ${SITE_URL}/how-the-scan-works in the browser. It is free for everyone, never locked.
-- Meal tracker: live in Pro, included, not separate. Pro users open [Meal tracker](app:/meal-tracker), snap a meal photo (or label/barcode) for calories, macros and fibre; logged meals feed the Coach. Meal photos are deleted after analysis, never kept.
-- Privacy: scan photo is sent securely for the specialised AI read, not kept in a photo library, not sold, not used for training.
+- Meal tracker: live in Pro, included, not separate. Pro users open [Meal tracker](app:/meal-tracker), snap a meal photo (or label/barcode) for calories, macros and fibre; logged meals feed the Coach. Meal photos are used only to create the meal result.
+- Privacy: advanced AI reads structure, skin and proportions. Photos are used only to create the result, not sold, not used for training.
 `
       : "";
   const resultsLine =
@@ -232,8 +232,8 @@ CURRENT PRODUCT FACTS (support only — these override any older generic descrip
 
   const scanStepsLine =
     mode === "coach"
-      ? "- Steps: front-photo guide → side-photo guide → birth-date step (once) → short quiz → results. Face analysis runs ON THE DEVICE — photos are never uploaded for analysis. Scan photos stay on the user's own phone."
-      : "- Steps: front photo in the centred oval guide → side photo in the profile frame → birth-date step (once) → short quiz → AI PSL score and Potential. The photo is sent securely for the specialised AI read, not kept in a photo library, not sold, not used for training.";
+      ? "- Steps: front-photo guide → side-photo guide → birth-date step (once) → short quiz → results. Advanced AI reads structure, skin and proportions. Photos are used only to create the result."
+      : "- Steps: front photo in the centred oval guide → side photo in the profile frame → birth-date step (once) → short quiz → AI PSL score and Potential. Advanced AI reads structure, skin and proportions. Photos are used only to create the result, not sold, not used for training.";
   const qualityLine =
     mode === "coach"
       ? "- Quality gate: face visible and centred, big enough in frame, decent light, not blown out, not blurry. If rejected, the screen says exactly why; retakes are unlimited and free."

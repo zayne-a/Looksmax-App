@@ -95,7 +95,7 @@ export function downloadMilestoneCard(input: {
   const facts: string[] = [];
   if (input.streak > 0) facts.push(`🔥 ${input.streak}-day streak`);
   if (input.week) facts.push(`Week ${input.week} of the 12-week protocol`);
-  facts.push("Measured on-device · photos never uploaded");
+  facts.push("Advanced AI face analysis");
   let fy = Math.max(y + 60, 880);
   for (const f of facts) {
     ctx.fillText(f, 96, fy);
