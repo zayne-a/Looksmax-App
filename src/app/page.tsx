@@ -88,8 +88,20 @@ export default function Home() {
         <div className="stage">
           <div className="blob blob1" /><div className="blob blob2" />
           <div className="phonewrap left">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="phone" src={HOME_IMAGES.faceScan} alt="MewMax face scan" />
+            <div className="facephone">
+              <div className="facehead"><span className="faceclose">×</span><b>MewMax Face Scan</b><span className="faceai">AI</span></div>
+              <div className="facechips"><span>Privacy first</span><span>478 landmarks</span></div>
+              <p className="faceguide">Face forward, neutral expression, good lighting</p>
+              <div className="facephoto">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={HOME_IMAGES.faceScan} alt="MewMax face scan" />
+                <span className="mbracket tl" /><span className="mbracket tr" /><span className="mbracket bl" /><span className="mbracket br" />
+                <span className="frontchip">FRONT</span>
+              </div>
+              <div className="facesel"><span className="on">Front</span><span>Side</span></div>
+              <div className="takepic">Take Picture</div>
+              <div className="gallery">Choose from gallery</div>
+            </div>
             <span className="tag">Face scan</span>
             <span className="bracket tl" /><span className="bracket tr" /><span className="bracket bl" /><span className="bracket br" />
           </div>
