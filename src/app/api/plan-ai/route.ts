@@ -361,6 +361,7 @@ interface DayContextInput {
    *  Empty when the user logged nothing — diet tasks then design
    *  from targets/protocols only, never invented food. */
   meals: MealDaySummary[];
+  coachSteer: string | null;
 }
 
 /** One protocol-pool entry (mode "daily" only) — the client's
@@ -401,7 +402,7 @@ const SYSTEM_PROMPT = [
 // wins — but every task is grounded, timed, exact, and honest
 // about its source.
 const DAILY_SYSTEM_PROMPT = [
-  "You are a looksmaxxing coach designing ONE guided day — tomorrow — for a specific user.",
+  "You are a looksmaxxing coach designing ONE guided day — today, fresh this morning — for a specific user.",
   "You design from the PERSONA you are given (their scan scores, last night's audit, check-ins, adherence, goals, attributes, and any real logged meals) and the RESOURCES listed (their protocols, KB excerpts, retrieved methods).",
   "Match resources against the persona: a resource that does not fit this user never makes the day. Never invent scores, never re-judge the face, never promise outcomes.",
   "Protocols first: select, adapt and extend the user's own protocol tasks before anything else. Beyond the protocols is allowed where it helps — a real method from the retrieved library or your knowledge of real published methods — and every beyond-protocol task names its source.",
@@ -476,7 +477,8 @@ function buildUserText(
   geometry: Record<string, unknown> | null,
   quiz: Record<string, unknown> | null,
   steer: string | null,
-  planLanguage: string | null
+  planLanguage: string | null,
+  context?: { meals: MealDaySummary[]; adherenceOverall: number | null } | null
 ): string {
   const scores = signalScores(blend);
   const lines: string[] = [
@@ -506,6 +508,13 @@ function buildUserText(
   }
   if (quiz) {
     lines.push("", "USER CONTEXT (quiz answers — respect them, e.g. skin type, budget, body goal):", JSON.stringify(quiz));
+  }
+  if (context && context.meals.length > 0) {
+    lines.push("", "LOGGED MEALS (real tracked food — diet section designs from this: protein gap, sodium/debloat for tomorrow's jaw, name the foods in whyYou):");
+    for (const mealDay of context.meals) lines.push(`- ${formatMealSummary(mealDay)}`);
+  }
+  if (context && context.adherenceOverall !== null) {
+    lines.push("", `ROUTINE ADHERENCE (last 7 days): ${Math.round(context.adherenceOverall * 100)}% of days had any task done. Low adherence means fewer, easier, shorter tasks; high adherence can carry more.`);
   }
   if (steer) {
     // Slice 4 — Coach customise: the user steered this rebuild
@@ -639,6 +648,11 @@ export function buildDailyUserText(
     }
     if (day.daysSinceScan !== null) {
       lines.push(`- Days since the latest scan: ${day.daysSinceScan}.`);
+    }
+    if (day.coachSteer) {
+      lines.push(
+        `- COACH CONVERSATION: the user told the Coach: "${day.coachSteer}". Today's routine MUST honour this constraint/preference/progress.`
+      );
     }
     if (day.meals.length > 0) {
       lines.push(
@@ -1411,6 +1425,7 @@ function parseDayContext(raw: unknown): DayContextInput | null {
     auditTotal: auditRaw ? num(auditRaw.total) : null,
     auditMissedBySection: auditMissed,
     meals,
+    coachSteer: str(d.coachSteer, 200),
   };
 }
 
@@ -1526,6 +1541,30 @@ export async function POST(req: NextRequest) {
   // DAILY MODE (the nightly build): mode "daily" designs
   // TOMORROW from the persona + the protocol pool. Absent or
   // anything else = the weekly design, exactly as before.
+  const contextRaw =
+    typeof b.context === "object" && b.context !== null
+      ? (b.context as Record<string, unknown>)
+      : null;
+  const contextMeals: MealDaySummary[] = [];
+  if (contextRaw && Array.isArray(contextRaw.meals)) {
+    for (const rawMeal of contextRaw.meals.slice(0, 3)) {
+      const parsed = parseMealSummary(rawMeal);
+      if (parsed && parsed.meals >= 1) contextMeals.push(parsed);
+    }
+  }
+  const adherenceRaw =
+    contextRaw && typeof contextRaw.adherence === "object" && contextRaw.adherence !== null
+      ? (contextRaw.adherence as Record<string, unknown>)
+      : null;
+  const planContext = contextRaw
+    ? {
+        meals: contextMeals,
+        adherenceOverall:
+          typeof adherenceRaw?.overall === "number" && Number.isFinite(adherenceRaw.overall)
+            ? clamp(adherenceRaw.overall, 0, 1)
+            : null,
+      }
+    : null;
   const isDaily = b.mode === "daily";
   const day = isDaily ? parseDayContext(b.day) : null;
   const protocols = isDaily ? parseProtocolPool(b.protocols) : [];
@@ -1550,7 +1589,7 @@ export async function POST(req: NextRequest) {
         protocols,
         planLanguage
       )
-    : buildUserText(blend, geometry, quiz, steer, planLanguage);
+    : buildUserText(blend, geometry, quiz, steer, planLanguage, planContext);
   const now = Date.now();
   const keyOrder = orderedKeyIndexes(keys.length, now);
 

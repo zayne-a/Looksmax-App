@@ -1053,7 +1053,7 @@ async function buildCoachContext(
     lines.push("- Logged meals (real tracked food, newest first):");
     for (const line of mealLines) lines.push(`  ${line}`);
     lines.push(
-      "  A day with 1-2 meals tracked is a partial log, not a full day's intake — never call it under-eating, and never invent food that is not logged."
+      "  A day with 1-2 meals tracked is a partial log, not a full day's intake — never call it under-eating, and never invent food that is not logged. Use protein, sodium and water for debloat: high sodium or low water today means a puffier jaw tomorrow; say that plainly when the numbers show it."
     );
   }
 
