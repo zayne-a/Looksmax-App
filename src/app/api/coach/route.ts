@@ -6,10 +6,11 @@ import { parseKeyPool } from "@/lib/gemini-hedge";
 import { MAX_VOICE, COACH_LAYER } from "@/lib/max-voice";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
 import {
-  formatMealSummary,
-  mealSummaryKey,
-  parseMealSummary,
-} from "@/lib/meal-foods";
+  buildCoachProgressRecord,
+  parseCoachSnapshot,
+  COACH_PROGRESS_RULES,
+  type CoachSnapshot,
+} from "@/lib/coach-progress";
 
 /**
  * The Ascend Coach — a subscriber-only AI chat that knows the user's
@@ -132,13 +133,17 @@ async function entitlementForToken(
   }
 }
 
-/** Compact snapshot of the user's own data — the coach's memory. */
-async function buildContext(admin: Admin, userId: string): Promise<string> {
-  // Plan version history (2026-10-21): when the user has reverted to
-  // an earlier plan version, the coach works from THAT version, not
-  // the latest. profiles.active_plan_id ships with the migration of
-  // the same date — until it is applied the select errors and the
-  // coach keeps using the latest plan, exactly as before.
+/** Compact snapshot of the user's own data — the coach's memory.
+ *  The shared REAL PROGRESS RECORD (lib/coach-progress): PSL /8
+ *  only, latest scan dated and compared with the previous scan,
+ *  today's exact ticked and unticked tasks, water and meal
+ *  tracking. A bounded realtime snapshot from the phone wins for
+ *  today when present. No out-of-100 score reaches the Coach. */
+async function buildContext(
+  admin: Admin,
+  userId: string,
+  snapshot: CoachSnapshot | null
+): Promise<string> {
   let activePlanId: string | null = null;
   try {
     const { data } = await admin
@@ -168,14 +173,13 @@ async function buildContext(admin: Admin, userId: string): Promise<string> {
         .limit(1)
     : await latestPlanQuery();
   if (activePlanId && !(planRes.data?.length)) {
-    // The reverted-to row is gone (deleted) — fall back to latest.
     planRes = await latestPlanQuery();
   }
   const [scanRes, checkinRes, logRes, checkinCountRes] =
     await Promise.all([
     admin
       .from("scans")
-      .select("overall_score, quiz, created_at, measurements")
+      .select("quiz, created_at, measurements")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
       .limit(8),
@@ -184,15 +188,13 @@ async function buildContext(admin: Admin, userId: string): Promise<string> {
       .select("adherence, skin_reaction, sleep_quality, weight_trend, created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .limit(4),
+      .limit(1),
     admin
       .from("daily_logs")
-      .select("day, answers, water_ml, calories, weight_kg")
+      .select("day, answers, habits, water_ml, calories, weight_kg")
       .eq("user_id", userId)
       .order("day", { ascending: false })
       .limit(7),
-    // Exact total for the "check-ins banked" line — the recent-4 query
-    // above feeds the detail, this count feeds the number (audit fix).
     admin
       .from("checkins")
       .select("id", { count: "exact", head: true })
@@ -204,8 +206,7 @@ async function buildContext(admin: Admin, userId: string): Promise<string> {
     | {
         headline?: string;
         priorityFixes?: { title?: string }[];
-        sections?: { title?: string; weeks?: { tasks?: { title?: string }[] }[] }[];
-        foundations?: { nonNegotiables?: string[] };
+        sections?: { title?: string }[];
       }
     | undefined;
   if (plan) {
@@ -215,91 +216,22 @@ async function buildContext(admin: Admin, userId: string): Promise<string> {
       .filter(Boolean)
       .slice(0, 3);
     if (fixes.length) lines.push(`Priority fixes: ${fixes.join("; ")}`);
-    const habits: string[] = [];
-    for (const s of plan.sections ?? []) {
-      for (const t of s.weeks?.[0]?.tasks ?? []) {
-        if (t.title) habits.push(`${s.title}: ${t.title}`);
-      }
-    }
-    if (habits.length)
-      lines.push(`Plan habits (week 1): ${habits.slice(0, 8).join(" · ")}`);
-    const nn = plan.foundations?.nonNegotiables ?? [];
-    if (nn.length) lines.push(`Daily non-negotiables: ${nn.slice(0, 5).join(" · ")}`);
+    const sectionTitles = (plan.sections ?? [])
+      .map((s) => s.title)
+      .filter(Boolean);
+    if (sectionTitles.length)
+      lines.push(`Sections: ${sectionTitles.join(", ")}`);
   }
-  const scan = scanRes.data?.[0];
-  if (scan) {
-    lines.push(
-      `Latest scan score: ${scan.overall_score ?? "n/a"}/100. Goal: ${
-        (scan.quiz as { bodyGoal?: string } | null)?.bodyGoal ?? "unspecified"
-      }.`
-    );
-  }
-  // SCAN HISTORY (Zayne, 2026-10-21): the coach can analyse the whole
-  // scan record, not just the latest — every scan and re-scan with its
-  // key measurements, oldest first so the trend reads chronologically.
-  const history = (scanRes.data ?? [])
-    .filter((s) => s.measurements?.landmarksDetected)
-    .slice()
-    .reverse();
-  if (history.length > 1) {
-    const fmtDay = (iso: string) => iso.slice(0, 10);
-    const entries = history.map((s) => {
-      const mm = s.measurements;
-      return `${fmtDay(s.created_at)}: overall ${s.overall_score ?? mm.overallScore}/100, symmetry ${Math.round(mm.symmetryScore)}, harmony ${Math.round(mm.goldenRatioScore)}, jaw ${mm.jawToCheekbone.toFixed(2)}, tilt ${mm.canthalTiltDeg.toFixed(1)}°, skin redness ${Math.round(mm.skin.redness)}, texture ${Math.round(mm.skin.texture)}, under-eye ${Math.round(mm.skin.underEye)}, blemishes ~${mm.skin.blemishCount}`;
-    });
-    lines.push(`SCAN HISTORY (${history.length} measured scans): ${entries.join(" | ")}`);
-    const first = history[0];
-    const last = history[history.length - 1];
-    const dScore = (last.overall_score ?? 0) - (first.overall_score ?? 0);
-    const dUnder = Math.round(last.measurements.skin.underEye - first.measurements.skin.underEye);
-    const dRed = Math.round(last.measurements.skin.redness - first.measurements.skin.redness);
-    lines.push(
-      `Scan trend since ${fmtDay(first.created_at)}: overall ${dScore >= 0 ? "+" : ""}${dScore} points, under-eye ${dUnder >= 0 ? "+" : ""}${dUnder} (lower is better), redness ${dRed >= 0 ? "+" : ""}${dRed} (lower is better). When they ask about progress, analyse THIS history — name the specific numbers that moved and tie them to their plan habits.`
-    );
-  }
-  const checkins = checkinRes.data ?? [];
-  if (checkins.length) {
-    const c = checkins[0];
-    lines.push(
-      `Latest weekly check-in: adherence ${c.adherence}, skin ${c.skin_reaction}, sleep ${c.sleep_quality}, weight trend ${c.weight_trend}. Total check-ins banked: ${checkinCountRes.count ?? checkins.length}.`
-    );
-  }
-  const logs = logRes.data ?? [];
-  if (logs.length) {
-    const todayLog = logs[0];
-    const answered = Object.keys(todayLog.answers ?? {}).length;
-    lines.push(
-      `Daily logs (last ${logs.length} tracked days). Most recent (${todayLog.day}): ${answered} daily answers banked, water ${todayLog.water_ml}ml, calories ${todayLog.calories ?? "not logged"}, weight ${todayLog.weight_kg ?? "not logged"}kg.`
-    );
-    const recentAnswers = logs
-      .slice(0, 2)
-      .map(
-        (l) =>
-          `${l.day}: ${Object.entries(l.answers ?? {})
-            // Meal-tracker keys get their own context lines below;
-            // dumping their raw JSON here would only add noise.
-            .filter(([k]) => !k.startsWith("meal_"))
-            .map(([k, v]) => `${k}=${v}`)
-            .join(", ")}`
-      )
-      .filter((s) => s.length > 12);
-    if (recentAnswers.length)
-      lines.push(`Recent daily answers — ${recentAnswers.join(" | ")}`);
-    // Meal tracker: the client persists each day's totals as a JSON
-    // string under answers[meal_summary_<day>]. Surface the most
-    // recent days so the coach can talk protein/calories from real
-    // logged meals, not guesses. Context only — voice unchanged.
-    const mealLines = logs
-      .map((l) => {
-        const summary = parseMealSummary(
-          (l.answers ?? {})[mealSummaryKey(l.day)]
-        );
-        return summary ? formatMealSummary({ ...summary, day: l.day }) : null;
-      })
-      .filter((s): s is string => s !== null)
-      .slice(0, 3);
-    if (mealLines.length) lines.push(mealLines.join("\n"));
-  }
+  lines.push(
+    buildCoachProgressRecord({
+      scans: scanRes.data ?? [],
+      logs: logRes.data ?? [],
+      snapshot,
+      checkin: checkinRes.data?.[0] ?? null,
+      checkinCount: checkinCountRes.count ?? null,
+      fallbackDate: new Date().toISOString().slice(0, 10),
+    })
+  );
   return lines.join("\n");
 }
 
@@ -319,8 +251,10 @@ ${COACH_LAYER}
 
 COACH EXTRAS (this surface)
 - Memory inside the conversation: if they told you something three messages ago, it counts. Refer back to it, and ask a sharp follow-up when their answer opens a door.
-- SCAN HISTORY in the CONTEXT is yours to analyse: when they ask about progress, name the exact numbers that moved between scans, when, and which plan habit plausibly drove it. Them vs their past self, always.
-- If they report doing today's habits, acknowledge it specifically — which ones — and push the streak.`;
+- The REAL PROGRESS RECORD in the CONTEXT is yours to analyse: latest scan date and PSL, previous scan comparison, today's exact ticked and unticked tasks, water and meals. Them vs their past self, always.
+- If they report doing today's habits, acknowledge the named tasks specifically and push the streak.
+
+${COACH_PROGRESS_RULES}`;
 
 interface ChatTurn {
   role: "user" | "assistant";
@@ -674,7 +608,7 @@ async function selectAttempt(
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  let body: { message?: unknown; history?: unknown };
+  let body: { message?: unknown; history?: unknown; coachSnapshot?: unknown };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -728,7 +662,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // the cap check and the user-message insert below: it depends only
   // on the user id, and hiding its latency behind the cap queries is
   // worth ~a second of time-to-first-token on every reply.
-  const contextPromise = buildContext(admin, ent.userId);
+  const contextPromise = buildContext(
+    admin,
+    ent.userId,
+    parseCoachSnapshot(body.coachSnapshot)
+  );
   // If an early return below leaves this promise un-awaited, its
   // rejection must not surface as an unhandled rejection.
   contextPromise.catch(() => {});

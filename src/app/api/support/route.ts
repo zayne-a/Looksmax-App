@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
 import { SITE_URL, SITE_HOST } from "@/lib/site-url";
 import { serviceClient } from "@/lib/admin-api";
-import { buildScoreView } from "@/lib/score-view";
 import { getAppSettings } from "@/lib/settings";
-import type { FaceMeasurements } from "@/lib/types";
 import { MAX_VOICE, SUPPORT_VOICE, COACH_LAYER, languageDirective } from "@/lib/max-voice";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
 import { parseKeyPool } from "@/lib/gemini-hedge";
 import {
-  formatMealSummary,
-  mealSummaryKey,
-  parseMealSummary,
-} from "@/lib/meal-foods";
+  buildCoachProgressRecord,
+  parseCoachSnapshot,
+  COACH_PROGRESS_RULES,
+  type CoachSnapshot,
+} from "@/lib/coach-progress";
 
 /**
  * /api/support — Max, one persona on web + native (Zayne, 2026-10-21;
@@ -843,33 +842,24 @@ const COACH_BUSY_REPLY =
 
 type Admin = NonNullable<ReturnType<typeof serviceClient>>;
 
-const num = (v: unknown): number | null =>
-  typeof v === "number" && Number.isFinite(v) ? v : null;
-const round1 = (v: number) => Math.round(v * 10) / 10;
-
 /**
  * Compact CONTEXT block from the user's REAL rows (service role):
- * latest scan (overall + measurements summary + PSL/POTENTIAL), the
- * active plan (profiles.active_plan_id → plans row, else latest),
- * today's daily log and the latest weekly check-in. Every fetch is
- * best-effort: a missing datum becomes an explicit "none on file"
- * line so the prompt can coach around it instead of inventing it.
- *
- * POTENTIAL is not a stored column: when the scan's stored
- * measurements are complete it is derived with the app's own
- * deterministic lib/psl functions — the exact numbers the app itself
- * shows for that scan — otherwise it is left out, never estimated.
+ * the shared REAL PROGRESS RECORD (lib/coach-progress) — PSL /8
+ * only, latest scan dated and compared with the previous scan,
+ * today's exact ticked and unticked tasks, water and meal
+ * tracking — plus the active plan headline. The phone's bounded
+ * realtime snapshot wins for today when present. No overall or
+ * criteria score out of 100 ever reaches the Coach.
  */
 async function buildCoachContext(
   admin: Admin,
-  userId: string
+  userId: string,
+  snapshot: CoachSnapshot | null
 ): Promise<string> {
   const lines: string[] = [
     "CONTEXT — THIS USER'S REAL DATA (the only numbers you may quote):",
   ];
 
-  // Active plan pointer (tolerate a pre-migration profiles table,
-  // exactly like /api/coach: fall back to the latest plan).
   let activePlanId: string | null = null;
   try {
     const { data } = await admin
@@ -884,7 +874,6 @@ async function buildCoachContext(
     activePlanId = null;
   }
 
-  const todayStr = new Date().toISOString().slice(0, 10);
   const latestPlanQuery = () =>
     admin
       .from("plans")
@@ -904,93 +893,37 @@ async function buildCoachContext(
     planRes = await latestPlanQuery();
   }
 
-  const [scanRes, checkinRes, checkinCountRes, todayLogRes, recentLogsRes] =
-    await Promise.all([
-      admin
-        .from("scans")
-        .select("overall_score, measurements, quiz, created_at")
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false })
-        .limit(1),
-      admin
-        .from("checkins")
-        .select("week, adherence, skin_reaction, sleep_quality, weight_trend, created_at")
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false })
-        .limit(1),
-      admin
-        .from("checkins")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", userId),
-      admin
-        .from("daily_logs")
-        .select("day, answers, habits, water_ml, calories, weight_kg")
-        .eq("user_id", userId)
-        .eq("day", todayStr)
-        .limit(1),
-      // Recent days for the meal tracker's synced summaries — the
-      // Coach talks protein/kcal from real logged food. Ordered
-      // by the user's own day keys, not server UTC "today".
-      admin
-        .from("daily_logs")
-        .select("day, answers")
-        .eq("user_id", userId)
-        .order("day", { ascending: false })
-        .limit(7),
-    ]);
+  const [scanRes, checkinRes, checkinCountRes, logsRes] = await Promise.all([
+    admin
+      .from("scans")
+      .select("measurements, quiz, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(8),
+    admin
+      .from("checkins")
+      .select("week, adherence, skin_reaction, sleep_quality, weight_trend, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(1),
+    admin
+      .from("checkins")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId),
+    admin
+      .from("daily_logs")
+      .select("day, answers, habits, water_ml, calories, weight_kg")
+      .eq("user_id", userId)
+      .order("day", { ascending: false })
+      .limit(7),
+  ]);
 
-  // Latest scan.
-  const scan = scanRes.data?.[0];
-  if (scan) {
-    const m = (scan.measurements ?? null) as FaceMeasurements | null;
-    const overall = num(scan.overall_score) ?? num(m?.overallScore);
-    const bits: string[] = [];
-    if (overall !== null) bits.push(`overall ${round1(overall)}/100`);
-    if (m?.landmarksDetected && m.skin) {
-      try {
-        // Quote the user the numbers they actually SEE: the display
-        // scale (1–8, template tiers) from lib/score-view — never the
-        // engine's internal /10 values.
-        const qg = (scan.quiz as { gender?: unknown } | null)?.gender;
-        const view = buildScoreView(
-          m,
-          qg === "female" ? "female" : qg === "male" ? "male" : undefined
-        );
-        bits.push(`PSL ${view.psl.formatted} (${view.psl.verdict})`);
-        bits.push(
-          `POTENTIAL ${view.potential.formatted} (${view.potential.verdict})`
-        );
-      } catch {
-        // Partial legacy measurements — quote the stored reads only.
-      }
-      bits.push(`symmetry ${Math.round(m.symmetryScore)}`);
-      bits.push(`harmony ${Math.round(m.goldenRatioScore)}`);
-      bits.push(`canthal tilt ${round1(m.canthalTiltDeg)}°`);
-      bits.push(`jaw-to-cheekbone ${round1(m.jawToCheekbone)}`);
-      bits.push(`FWHR ${round1(m.fwhr)}`);
-      if (m.faceShape && m.faceShape !== "unknown")
-        bits.push(`face shape ${m.faceShape}`);
-      bits.push(
-        `skin: redness ${Math.round(m.skin.redness)}, texture ${Math.round(m.skin.texture)}, blemishes ~${Math.round(m.skin.blemishCount)}, under-eye ${Math.round(m.skin.underEye)}`
-      );
-    }
-    const day = typeof scan.created_at === "string" ? scan.created_at.slice(0, 10) : "unknown date";
-    lines.push(`- Latest scan (${day}): ${bits.join(" · ") || "score on file, measurements incomplete"}.`);
-  } else {
-    lines.push("- Latest scan: none on file.");
-  }
-
-  // Active plan.
   const planRow = planRes.data?.[0];
   const plan = planRow?.plan as
     | {
         headline?: string;
         priorityFixes?: { title?: string }[];
-        sections?: {
-          title?: string;
-          weeks?: { tasks?: { title?: string }[] }[];
-        }[];
-        foundations?: { nonNegotiables?: string[] };
+        sections?: { title?: string }[];
       }
     | undefined;
   if (planRow && plan) {
@@ -1008,71 +941,22 @@ async function buildCoachContext(
       .filter(Boolean);
     if (sectionTitles.length)
       lines.push(`  Sections: ${sectionTitles.join(", ")}`);
-    const week1: string[] = [];
-    for (const s of plan.sections ?? []) {
-      for (const t of s.weeks?.[0]?.tasks ?? []) {
-        if (t.title) week1.push(`${s.title}: ${t.title}`);
-      }
-    }
-    if (week1.length)
-      lines.push(`  Week-1 tasks: ${week1.slice(0, 8).join(" · ")}`);
-    const nn = plan.foundations?.nonNegotiables ?? [];
-    if (nn.length)
-      lines.push(`  Daily non-negotiables: ${nn.slice(0, 5).join(" · ")}`);
   } else {
     lines.push("- Active plan: none on file.");
   }
 
-  // Today's daily log.
-  const todayLog = todayLogRes.data?.[0];
-  if (todayLog) {
-    const answers = Object.keys(todayLog.answers ?? {}).filter(
-      (k) => !k.startsWith("meal_")
-    ).length;
-    const habitsDone = Object.values(todayLog.habits ?? {}).filter(
-      Boolean
-    ).length;
-    const habitsTotal = Object.keys(todayLog.habits ?? {}).length;
-    lines.push(
-      `- Today's daily log (${todayLog.day}): ${answers} daily answers banked · habits ${habitsDone}/${habitsTotal} done · water ${todayLog.water_ml ?? 0}ml · calories ${todayLog.calories ?? "not logged"} · weight ${todayLog.weight_kg ?? "not logged"}kg.`
-    );
-  } else {
-    lines.push("- Today's daily log: nothing logged yet today.");
-  }
-
-  // Logged meals (meal tracker): most recent 3 days with a real
-  // summary. Context only — Max voice and support mode unchanged
-  // (this block exists only in coach mode).
-  const mealLines = (recentLogsRes.data ?? [])
-    .map((l) => {
-      const summary = parseMealSummary(
-        ((l.answers ?? {}) as Record<string, unknown>)[mealSummaryKey(l.day)]
-      );
-      return summary && summary.meals >= 1
-        ? formatMealSummary({ ...summary, day: l.day })
-        : null;
+  lines.push(
+    buildCoachProgressRecord({
+      scans: scanRes.data ?? [],
+      logs: logsRes.data ?? [],
+      snapshot,
+      checkin: checkinRes.data?.[0] ?? null,
+      checkinCount: checkinCountRes.count ?? null,
+      fallbackDate: new Date().toISOString().slice(0, 10),
     })
-    .filter((line): line is string => line !== null)
-    .slice(0, 3);
-  if (mealLines.length > 0) {
-    lines.push("- Logged meals (real tracked food, newest first):");
-    for (const line of mealLines) lines.push(`  ${line}`);
-    lines.push(
-      "  A day with 1-2 meals tracked is a partial log, not a full day's intake — never call it under-eating, and never invent food that is not logged. Use protein, sodium and water for debloat: high sodium or low water today means a puffier jaw tomorrow; say that plainly when the numbers show it."
-    );
-  }
+  );
 
-  // Latest weekly check-in.
-  const checkin = checkinRes.data?.[0];
-  if (checkin) {
-    lines.push(
-      `- Latest weekly check-in (week ${checkin.week}): adherence ${checkin.adherence}, skin ${checkin.skin_reaction}, sleep ${checkin.sleep_quality}, weight trend ${checkin.weight_trend}. Total check-ins banked: ${checkinCountRes.count ?? 1}.`
-    );
-  } else {
-    lines.push("- Weekly check-ins: none yet.");
-  }
-
-  if (!scan && !planRow) {
+  if (!scanRes.data?.length && !planRow) {
     lines.push(
       "No scan or plan on file: coach them to step one — the free scan, then their plan — without inventing any number."
     );
@@ -1082,7 +966,7 @@ async function buildCoachContext(
 
 async function handleCoach(
   req: Request,
-  body: { message?: unknown; history?: RawHistory },
+  body: { message?: unknown; history?: RawHistory; coachSnapshot?: unknown },
   keys: string[],
   replyLanguage: string | null,
   isApp: boolean,
@@ -1171,7 +1055,11 @@ async function handleCoach(
     return NextResponse.json({ reply });
   }
 
-  const context = await buildCoachContext(admin, userId).catch(() => "");
+  const context = await buildCoachContext(
+    admin,
+    userId,
+    parseCoachSnapshot(body.coachSnapshot)
+  ).catch(() => "");
   // Scraped-methods retrieval (Slice 5): when the question matches
   // public looksmaxxing guides, their summaries ride along in the
   // prompt with source URLs for citation. No match → no block →
@@ -1185,7 +1073,7 @@ async function handleCoach(
   // personal questions from CONTEXT. Non-app callers keep the
   // original coach prompt.
   const coachSystem = isApp
-    ? `${MAX_VOICE}\n\n${COACH_LAYER}${
+    ? `${MAX_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}${
         methodsBlock ? `\n\n${methodsBlock}` : ""
       }\n\n${appKnowledge(pricing, trialDays, "coach")}${
         context ? `\n\n${context}` : ""
@@ -1193,7 +1081,7 @@ async function handleCoach(
         "MewMax",
         "MewMax"
       )
-    : `${MAX_VOICE}\n\n${COACH_LAYER}${
+    : `${MAX_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}${
         methodsBlock ? `\n\n${methodsBlock}` : ""
       }${context ? `\n\n${context}` : ""}${
         replyLanguage ? languageDirective(replyLanguage) : ""
@@ -1245,6 +1133,7 @@ export async function POST(req: Request) {
     pricing?: unknown;
     tier?: unknown;
     stream?: unknown;
+    coachSnapshot?: unknown;
   };
   try {
     const parsed: unknown = await req.json();
