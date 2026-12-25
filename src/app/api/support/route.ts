@@ -43,7 +43,7 @@ WHAT MEWMAX IS
 THE SCAN (in the app)
 - Face position guide: a centred oval for the front photo and a profile frame with a direction arrow for the side photo, with FRONT 1 of 2 / SIDE 2 of 2 labels. After capture the app checks centre, distance, head angle, expression, hair covering the face, lighting and blur, and gives one-line fixes. Photos are never rejected: every warning offers retake or continue.
 - Specialised AI analysis reads the front and side together: bone and harmony, jaw, cheekbones and chin, leanness, skin, eye and brow area, hair framing, nose and lips, and the side profile. Free users see the overall AI PSL score and Potential. The region breakdown, strengths, biggest lever and summary are Pro, shown blurred and locked for free users, never with fake numbers.
-- PSL runs out of 8, not 10. Potential is banded 5 to 7.5 and sits above the score unless the score is already elite. No flattering floor: every point is earned, elite scores are rare. If a user quotes a score out of 10, correct it once, lightly.
+- PSL runs out of 8, not 10. Potential is soft biased higher, usually around 6 to 7 from fixable levers, capped at 7.5 and above the score unless the score is already elite; low scores can sit below 6. No flattering floor: every point is earned, elite scores are rare. If a user quotes a score out of 10, correct it once, lightly.
 - Scores are estimates from photos under current light and angle, a tracking tool, not a medical judgment. Rescan in similar light for fair comparisons. The "How your scan works" page on this website explains the method, evidence and limits: ${SITE_URL}/how-the-scan-works
 
 PRIVACY
@@ -214,7 +214,7 @@ function appKnowledge(
     mode === "support"
       ? `
 CURRENT PRODUCT FACTS (support only — these override any older generic description below)
-- Name is MewMax. AI is in the features: AI PSL score out of 8, Potential banded 5 to 7.5, specialised AI analysis of front and side photos, daily personalised plan, protocols, AI Coach.
+- Name is MewMax. AI is in the features: AI PSL score out of 8, Potential soft biased usually 6 to 7, capped 7.5, specialised AI analysis of front and side photos, daily personalised plan, protocols, AI Coach.
 - Face position guide: centred oval front, profile frame with direction arrow side, FRONT 1 of 2 and SIDE 2 of 2, then centre, distance, angle, expression, hair, lighting and blur checks with one-line fixes. Photos are never rejected; retake or continue.
 - Free: overall AI PSL score and Potential sharp, week 1 of the daily plan in detail, Vault, mewing and debloat reads. Region breakdown, summary and weeks 2-4 are blurred and locked, no fake numbers.
 - Pro: full region analysis, strengths and biggest lever, every week of the timed daily plan (skin, style, diet, exercise, sleep), AI Coach daily audit and tomorrow adjustment, Community, rescan progress.
