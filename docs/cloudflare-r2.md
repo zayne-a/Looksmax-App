@@ -27,10 +27,15 @@ env-flagged in src/lib/cloudflare-edge.ts and disabled until set.
    copy public/images into bucket under images/, set
    NEXT_PUBLIC_MEDIA_BASE_URL=https://media.mewmax.xyz, redeploy,
    verify, then images serve from R2 edge.
-5. Scan direct upload: native build requests signed URLs from a
-   new authenticated API route using r2ScanUploadUrls, PUTs photos,
-   sends keys plus scan_request_id. Server GETs, scores, deletes.
-   Keep base64 path as fallback until phone proof passes.
+5. Scan direct upload: LIVE in code 2026-12-25. Native POSTs
+   /api/score-upload-url (Supabase bearer, {scanRequestId}) ->
+   signed PUT urls + frontKey/sideKey, or 503 r2_unavailable.
+   Phone PUTs photos, POSTs /api/score-ai with frontKey/sideKey
+   instead of photo/sidePhoto. Server validates keys belong to
+   user+scanRequestId, fetches with caps, scores, deletes objects
+   after scoring/job finish. transport r2/base64 logged and
+   returned. Base64 stays fallback until phone proof passes.
+   GET /api/health: no auth, readiness booleans only, no-store.
 6. Turnstile: create widget for mewmax.xyz, set site and secret
    keys, ship client widget on support/contact, then
    TURNSTILE_ENFORCE=1.
