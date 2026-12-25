@@ -32,14 +32,18 @@ export function proxy(request: NextRequest) {
     return res;
   }
 
-  // Admin host stays on ad.*: never bounce to apex. Non-admin paths
-  // on ad host go to the admin door on the same host.
+  // Admin host stays on ad.*: never bounce to apex and never reveal
+  // the admin door path. Zayne writes /kv2 manually, so root and
+  // other non-admin paths return a neutral 404.
   if (
     isAdminHost(host) &&
     !pathname.startsWith("/admin") &&
     !pathname.startsWith("/reset-password")
   ) {
-    return NextResponse.redirect(new URL("/kv2", request.url), 308);
+    return new NextResponse("Not found", {
+      status: 404,
+      headers: { "x-robots-tag": "noindex, nofollow" },
+    });
   }
 
   if (
