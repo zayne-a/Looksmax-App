@@ -1,6 +1,19 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // SEO redirects: old/guessed slugs found 404 in Search Console
+  // (2026-12-25) permanently point at the correct live pages.
+  async redirects() {
+    return [
+      { source: "/learn/what-is-psl", destination: "/learn/psl-scale", permanent: true },
+      { source: "/learn/psl-score-meaning", destination: "/learn/psl-score", permanent: true },
+      { source: "/learn/jawline-definition", destination: "/vault/jawline-definition", permanent: true },
+      { source: "/guides/skincare", destination: "/guides/skincare-routine-basics", permanent: true },
+      { source: "/guides/skincare-routine", destination: "/guides/skincare-routine-basics", permanent: true },
+      { source: "/guides/mewing", destination: "/guides/mewing-guide", permanent: true },
+      { source: "/guides/face-debloat", destination: "/guides/debloat-guide", permanent: true },
+    ];
+  },
   // Long-cache public static assets; hashed Next chunks already
   // cache immutably. Images/icon change rarely and are versioned
   // by filename when they do.
