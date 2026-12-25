@@ -31,7 +31,7 @@ src/lib/score-calibration.ts trims the generous middle instead
 of amplifying it: raw 5.0->3.7, 5.4->4.3, 6.6->5.7, 8.0->7.5.
 Deterministic trait caps enforce the prompt rules server side
 (heavy fat caps 3.2, weak bone 3.4, elite gates by weakest of
-bone/harmony/leanness). No floor; Potential banded 5-7.5 above
+bone/harmony/leanness). No floor; Potential soft biased usually 6-7, capped 7.5, above
 score, elite edge excepted. Previous v8 calibration gave Liam
 4.8, dating 6.4, morph/chad 7.6; v9 anchor probe results are
 recorded in the calibration file header.
