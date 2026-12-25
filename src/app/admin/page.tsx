@@ -34,6 +34,15 @@ interface Control {
     active: { preset: string; version: number };
     presets: { id: string; name: string; mood: string; swatches: string[] }[];
   };
+  siteContent: {
+    pages: { slug: string; title: string; body: string; published: boolean; updatedAt: string }[];
+    links: { slug: string; target: string; label: string; enabled: boolean; clicks: number; updatedAt: string }[];
+    subdomains: { label: string; host: string; type: string; target: string; proxied: boolean; purpose: string; state: string; detail: string; updatedAt: string }[];
+  };
+  cloudflareDns: {
+    state: string; detail: string;
+    records: { id: string; type: string; name: string; content: string; proxied: boolean }[];
+  };
 }
 
 const C = {
@@ -47,6 +56,19 @@ const panel: React.CSSProperties = {
 const label: React.CSSProperties = {
   color: C.muted, fontSize: 11, letterSpacing: "0.14em",
   textTransform: "uppercase", fontWeight: 700,
+};
+const input: React.CSSProperties = {
+  display: "block", width: "100%", marginTop: 6, background: C.panel2,
+  color: C.text, border: `1px solid ${C.border}`, borderRadius: 10,
+  padding: 11, boxSizing: "border-box",
+};
+const primaryBtn: React.CSSProperties = {
+  background: C.mint, color: "#04110e", border: 0, borderRadius: 999,
+  padding: "10px 16px", fontWeight: 900, cursor: "pointer",
+};
+const ghostBtn: React.CSSProperties = {
+  background: C.panel2, color: C.text, border: `1px solid ${C.border}`,
+  borderRadius: 999, padding: "8px 13px", fontWeight: 800, cursor: "pointer",
 };
 
 const PAGES: { route: string; type: string; cache: string; access: string }[] = [
@@ -129,6 +151,12 @@ function ControlCentre({ token }: { token: string }) {
   const [rollPct, setRollPct] = useState(0);
   const [shadow, setShadow] = useState("");
   const [autoApproved, setAutoApproved] = useState(false);
+  const [pageForm, setPageForm] = useState({ slug: "", title: "", body: "", published: true });
+  const [linkForm, setLinkForm] = useState({ slug: "", target: "", label: "", enabled: true });
+  const [subForm, setSubForm] = useState({
+    label: "", type: "CNAME", target: "ea8dce79193a4d84.vercel-dns-017.com",
+    purpose: "", proxied: false,
+  });
 
   const load = useCallback(async () => {
     try {
@@ -164,7 +192,13 @@ function ControlCentre({ token }: { token: string }) {
       setNotice(
         name === "warm"
           ? `Warmed ${(json.warmed ?? []).filter((w: { ok: boolean }) => w.ok).length}/${(json.warmed ?? []).length} public pages.`
-          : "Saved. New scans use the switch immediately."
+          : json.subdomain
+            ? `${json.subdomain.host}: ${json.subdomain.state}. ${json.subdomain.detail}`
+            : json.url
+              ? `Saved. Live at ${json.url}${json.goUrl ? ` and ${json.goUrl}` : ""}`
+              : name === "engine" || name === "rollback"
+                ? "Saved. New scans use the switch immediately."
+                : "Saved."
       );
       await load();
     } catch (e) {
@@ -361,6 +395,57 @@ function ControlCentre({ token }: { token: string }) {
         )}
 
         {data && tab === "pages" && (
+          <>
+          <div style={{ ...panel, marginBottom: 12 }}>
+            <b style={{ color: C.violet }}>Create custom page</b>
+            <p style={{ color: C.muted, fontSize: 13 }}>
+              Publishes at mewmax.xyz/&lt;slug&gt;. Reserved routes are blocked, so a custom
+              page can never shadow Learn, Scan, Admin or any real page. Plain text body,
+              blank line makes a new paragraph.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12 }}>
+              <label><span style={label}>Slug</span>
+                <input style={input} value={pageForm.slug} placeholder="launch"
+                  onChange={(e) => setPageForm({ ...pageForm, slug: e.target.value })} /></label>
+              <label><span style={label}>Title</span>
+                <input style={input} value={pageForm.title} placeholder="MewMax launch"
+                  onChange={(e) => setPageForm({ ...pageForm, title: e.target.value })} /></label>
+            </div>
+            <label style={{ display: "block", marginTop: 12 }}><span style={label}>Body</span>
+              <textarea style={{ ...input, minHeight: 130 }} value={pageForm.body}
+                onChange={(e) => setPageForm({ ...pageForm, body: e.target.value })} /></label>
+            <div style={{ display: "flex", gap: 14, alignItems: "center", marginTop: 14, flexWrap: "wrap" }}>
+              <label style={{ display: "flex", gap: 8, fontSize: 13 }}>
+                <input type="checkbox" checked={pageForm.published}
+                  onChange={(e) => setPageForm({ ...pageForm, published: e.target.checked })} />
+                Published
+              </label>
+              <button disabled={busy !== null} style={primaryBtn}
+                onClick={() => void act("savePage", { action: "savePage", ...pageForm })}>
+                {busy === "savePage" ? "Saving…" : "Save page"}
+              </button>
+              {pageForm.slug ? <span style={{ color: C.muted, fontFamily: "monospace", fontSize: 12 }}>
+                mewmax.xyz/{pageForm.slug.toLowerCase().replace(/^\/+|\/+$/g, "")}
+              </span> : null}
+            </div>
+            {data.siteContent.pages.length ? (
+              <div style={{ marginTop: 18 }}>
+                {data.siteContent.pages.map((p) => (
+                  <div key={p.slug} style={{ display: "flex", gap: 10, alignItems: "center",
+                    flexWrap: "wrap", padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
+                    <b style={{ fontFamily: "monospace" }}>/{p.slug}</b>
+                    <span>{p.title}</span>
+                    <Pill color={p.published ? C.green : C.gold}>{p.published ? "published" : "draft"}</Pill>
+                    <span style={{ flex: 1 }} />
+                    <a href={`https://mewmax.xyz/${p.slug}`} target="_blank" rel="noreferrer" style={{ color: C.mint }}>Open</a>
+                    <button style={ghostBtn} onClick={() => setPageForm(p)}>Edit</button>
+                    <button style={{ ...ghostBtn, color: C.rose }} disabled={busy !== null}
+                      onClick={() => void act("deletePage", { action: "deletePage", slug: p.slug })}>Delete</button>
+                  </div>
+                ))}
+              </div>
+            ) : <p style={{ color: C.muted, fontSize: 13 }}>No custom pages yet.</p>}
+          </div>
           <div style={panel}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
               <b>Page inventory</b>
@@ -391,6 +476,7 @@ function ControlCentre({ token }: { token: string }) {
               </table>
             </div>
           </div>
+          </>
         )}
 
         {data && tab === "domains" && (
@@ -427,10 +513,134 @@ function ControlCentre({ token }: { token: string }) {
                   : " Transition state only if ADMIN_HOST_ENFORCEMENT=off emergency escape is set."}
               </p>
             </div>
+            <div style={{ ...panel, marginTop: 12 }}>
+              <b style={{ color: C.blue }}>Subdomain manager</b>
+              <p style={{ color: C.muted, fontSize: 13 }}>
+                Creates a real Cloudflare DNS record when the server token has zone DNS
+                permission. If not, the exact record is saved as planned with the reason.
+                Nothing here fakes a live subdomain. www and ad are protected.
+              </p>
+              <Pill color={data.cloudflareDns.state === "connected" ? C.green : C.gold}>
+                Cloudflare DNS: {data.cloudflareDns.state}
+              </Pill>
+              <span style={{ color: C.muted, fontSize: 12, marginLeft: 10 }}>{data.cloudflareDns.detail}</span>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12, marginTop: 14 }}>
+                <label><span style={label}>Subdomain</span>
+                  <input style={input} value={subForm.label} placeholder="api"
+                    onChange={(e) => setSubForm({ ...subForm, label: e.target.value })} /></label>
+                <label><span style={label}>Record type</span>
+                  <select style={input} value={subForm.type}
+                    onChange={(e) => setSubForm({ ...subForm, type: e.target.value })}>
+                    <option value="CNAME">CNAME</option>
+                    <option value="A">A</option>
+                  </select></label>
+                <label><span style={label}>Target</span>
+                  <input style={input} value={subForm.target}
+                    onChange={(e) => setSubForm({ ...subForm, target: e.target.value })} /></label>
+                <label><span style={label}>Purpose</span>
+                  <input style={input} value={subForm.purpose} placeholder="App API"
+                    onChange={(e) => setSubForm({ ...subForm, purpose: e.target.value })} /></label>
+              </div>
+              <div style={{ display: "flex", gap: 14, alignItems: "center", marginTop: 14, flexWrap: "wrap" }}>
+                <label style={{ display: "flex", gap: 8, fontSize: 13 }}>
+                  <input type="checkbox" checked={subForm.proxied}
+                    onChange={(e) => setSubForm({ ...subForm, proxied: e.target.checked })} />
+                  Cloudflare proxy (orange cloud)
+                </label>
+                <button disabled={busy !== null} style={primaryBtn}
+                  onClick={() => void act("createSubdomain", { action: "createSubdomain", ...subForm })}>
+                  {busy === "createSubdomain" ? "Creating…" : "Create subdomain"}
+                </button>
+                <span style={{ color: C.muted, fontFamily: "monospace", fontSize: 12 }}>
+                  {subForm.type} {(subForm.label || "name").toLowerCase()}.mewmax.xyz → {subForm.target || "target"}
+                  {subForm.proxied ? " · proxied" : " · DNS only"}
+                </span>
+              </div>
+              {data.siteContent.subdomains.map((s) => (
+                <div key={s.label} style={{ display: "flex", gap: 10, alignItems: "center",
+                  flexWrap: "wrap", padding: "10px 0", borderTop: `1px solid ${C.border}`, marginTop: 8 }}>
+                  <b style={{ fontFamily: "monospace" }}>{s.host}</b>
+                  <Pill color={s.state === "live" ? C.green : s.state === "failed" ? C.rose : C.gold}>{s.state}</Pill>
+                  <span style={{ color: C.muted, fontSize: 12 }}>
+                    {s.type} → {s.target}{s.purpose ? ` · ${s.purpose}` : ""} · {s.detail}
+                  </span>
+                  <span style={{ flex: 1 }} />
+                  <button style={{ ...ghostBtn, color: C.rose }} disabled={busy !== null}
+                    onClick={() => void act("deleteSubdomainPlan", { action: "deleteSubdomainPlan", label: s.label })}>
+                    Remove plan
+                  </button>
+                </div>
+              ))}
+              {data.cloudflareDns.records.length ? (
+                <>
+                  <b style={{ display: "block", marginTop: 18 }}>Live DNS records</b>
+                  {data.cloudflareDns.records.map((r) => (
+                    <div key={r.id} style={{ display: "flex", gap: 10, flexWrap: "wrap",
+                      padding: "8px 0", borderTop: `1px solid ${C.border}`, fontSize: 13 }}>
+                      <Pill color={C.blue}>{r.type}</Pill>
+                      <b style={{ fontFamily: "monospace" }}>{r.name}</b>
+                      <span style={{ color: C.muted, fontFamily: "monospace" }}>→ {r.content}</span>
+                      <Pill color={r.proxied ? C.gold : C.muted}>{r.proxied ? "proxied" : "DNS only"}</Pill>
+                    </div>
+                  ))}
+                </>
+              ) : null}
+            </div>
           </>
         )}
 
         {data && tab === "links" && (
+          <>
+          <div style={{ ...panel, marginBottom: 12 }}>
+            <b style={{ color: C.gold }}>Short links</b>
+            <p style={{ color: C.muted, fontSize: 13 }}>
+              Create mewmax.xyz/&lt;slug&gt; shortcuts, also served at mewmax.xyz/go/&lt;slug&gt;.
+              Clicks are counted. Reserved routes and custom page slugs are blocked.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 12 }}>
+              <label><span style={label}>Slug</span>
+                <input style={input} value={linkForm.slug} placeholder="app"
+                  onChange={(e) => setLinkForm({ ...linkForm, slug: e.target.value })} /></label>
+              <label><span style={label}>Target URL</span>
+                <input style={input} value={linkForm.target} placeholder="https://…"
+                  onChange={(e) => setLinkForm({ ...linkForm, target: e.target.value })} /></label>
+              <label><span style={label}>Label</span>
+                <input style={input} value={linkForm.label} placeholder="Play Store"
+                  onChange={(e) => setLinkForm({ ...linkForm, label: e.target.value })} /></label>
+            </div>
+            <div style={{ display: "flex", gap: 14, alignItems: "center", marginTop: 14, flexWrap: "wrap" }}>
+              <label style={{ display: "flex", gap: 8, fontSize: 13 }}>
+                <input type="checkbox" checked={linkForm.enabled}
+                  onChange={(e) => setLinkForm({ ...linkForm, enabled: e.target.checked })} />
+                Enabled
+              </label>
+              <button disabled={busy !== null} style={primaryBtn}
+                onClick={() => void act("saveLink", { action: "saveLink", ...linkForm })}>
+                {busy === "saveLink" ? "Saving…" : "Save short link"}
+              </button>
+              {linkForm.slug ? <span style={{ color: C.muted, fontFamily: "monospace", fontSize: 12 }}>
+                mewmax.xyz/{linkForm.slug.toLowerCase().replace(/^\/+|\/+$/g, "")}
+              </span> : null}
+            </div>
+            {data.siteContent.links.length ? data.siteContent.links.map((l) => (
+              <div key={l.slug} style={{ display: "flex", gap: 10, alignItems: "center",
+                flexWrap: "wrap", padding: "10px 0", borderTop: `1px solid ${C.border}`, marginTop: 8 }}>
+                <b style={{ fontFamily: "monospace" }}>/{l.slug}</b>
+                {l.label ? <span>{l.label}</span> : null}
+                <span style={{ color: C.muted, fontSize: 12, fontFamily: "monospace" }}>→ {l.target}</span>
+                <Pill color={l.enabled ? C.green : C.gold}>{l.enabled ? "enabled" : "disabled"}</Pill>
+                <Pill color={C.blue}>{l.clicks} clicks</Pill>
+                <span style={{ flex: 1 }} />
+                <button style={ghostBtn}
+                  onClick={() => { void navigator.clipboard?.writeText(`https://mewmax.xyz/${l.slug}`); setNotice(`Copied https://mewmax.xyz/${l.slug}`); }}>
+                  Copy
+                </button>
+                <button style={ghostBtn} onClick={() => setLinkForm(l)}>Edit</button>
+                <button style={{ ...ghostBtn, color: C.rose }} disabled={busy !== null}
+                  onClick={() => void act("deleteLink", { action: "deleteLink", slug: l.slug })}>Delete</button>
+              </div>
+            )) : <p style={{ color: C.muted, fontSize: 13 }}>No short links yet.</p>}
+          </div>
           <div style={panel}>
             <b>Key links · live health checked {new Date(data.generatedAt).toLocaleTimeString()}</b>
             <div style={{ overflowX: "auto" }}>
@@ -458,6 +668,7 @@ function ControlCentre({ token }: { token: string }) {
               </table>
             </div>
           </div>
+          </>
         )}
 
         {data && tab === "architecture" && (
