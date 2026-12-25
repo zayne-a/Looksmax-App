@@ -39,3 +39,37 @@ export function calibrateLiteEntries<T extends Record<string, ScoredEntry>>(
   }
   return out as T;
 }
+
+/**
+ * Complete/full AI scan calibration (2026-12-25). The AI returns
+ * its own overall PSL on the /8 scale; this transparent linear
+ * mapping translates each model's raw overall idiom onto the
+ * product scale. Fitted on stored anchor faces (see
+ * docs/scoring-engines.md), applied identically to every face,
+ * never per-face forcing. No floor: a face earning under 1 keeps
+ * it; the only bounds are the 0-8 scale itself.
+ */
+export const FULL_AI_CALIBRATION: Record<
+  string,
+  { slope: number; intercept: number }
+> = {
+  // Anchor probe 2026-12-25 (front only, temp 0): Flash Preview
+  // raw ba-before 4.8, Liam 5.8, dating 6.5, morph 7.0, chad 7.0.
+  // Mapping spreads the compressed raw idiom onto the harsh
+  // product scale: 4.8->2.4, 5.8->4.8, 6.5->6.4, 7.0->7.6.
+  "gemini-3-flash-preview": { slope: 2.36, intercept: -8.93 },
+  // Lite raw same anchors: ba 4.5, Liam 6.2, chad/morph 7.0,
+  // dating 7.2 (ordering weaker; Lite is fallback only).
+  // Mapping: 4.5->2.45, 6.2->5.68, 7.0->7.2, 7.2->7.58.
+  "gemini-3.5-flash-lite": { slope: 1.9, intercept: -6.1 },
+};
+
+export function calibrateFullAiPsl(
+  rawOverall: number | null,
+  model: string
+): number | null {
+  if (rawOverall === null || !Number.isFinite(rawOverall)) return null;
+  const c = FULL_AI_CALIBRATION[model] ?? { slope: 1, intercept: 0 };
+  const mapped = c.slope * rawOverall + c.intercept;
+  return Math.round(Math.min(8, Math.max(0, mapped)) * 100) / 100;
+}

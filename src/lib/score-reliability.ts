@@ -96,7 +96,7 @@ export function providerErrorCode(status: number, body: string): ScanErrorCode {
  *  the prompt shape exactly (reason first, then score) so prompt
  *  meaning and calibration are unchanged; the schema only stops
  *  malformed JSON from reaching the parser. */
-export function scoringResponseSchema(includeRegions: boolean): unknown {
+export function scoringResponseSchema(includeRegions: boolean, fullAi = false): unknown {
   const entry = {
     type: "OBJECT",
     properties: {
@@ -132,6 +132,20 @@ export function scoringResponseSchema(includeRegions: boolean): unknown {
     "photoQuality",
     "potential",
   ];
+  if (fullAi) {
+    // Complete AI scan: harmony is judged by the AI too, and the
+    // AI returns its own overall PSL on the /8 scale.
+    properties.harmony = entry;
+    properties.overall = {
+      type: "OBJECT",
+      properties: {
+        reason: { type: "STRING" },
+        score: { type: "NUMBER", nullable: true },
+      },
+      required: ["reason", "score"],
+    };
+    required.push("harmony", "overall");
+  }
   if (includeRegions) {
     properties.regions = {
       type: "OBJECT",

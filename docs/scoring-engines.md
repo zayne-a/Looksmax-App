@@ -1,46 +1,56 @@
 # Switchable scoring engines (2026-12-25)
 
-Goal: change scoring engine anytime, no app update.
+Goal: change scoring engine anytime, config only, no rewrite,
+no app update. Every engine runs through the same executor
+contract (src/lib/scoring-executors.ts): same input, same result
+shape, same logging, idempotency and rollback.
 
-## Implemented now
-- Router in src/lib/scoring-engine.ts, decided server side per
-  scan: engine id/version, percentage rollout with stable user
-  bucket, platform/app-version/cohort targeting, shadow engine
-  decision, guardrails, instant rollback.
-- Config: app_settings key "scoring_engine" (admin editable)
-  over SCORE_ENGINE_CONFIG env JSON over defaults.
-  SCORE_ENGINE_FORCE env overrides everything: instant rollback.
-- Provenance stored with every scan result and logged:
-  engineRequested, engineExecuted, engineVersion, shadowEngine,
-  rolloutBucket, inRollout, guardrailApplied, configVersion,
-  keyTier (paid-primary vs free-pool), model, attempts.
-- Guardrail: automated-v1 unproved is capped at 5% rollout and
-  can never be the silent default; exceeding needs
-  automatedApproved:true after held-out evaluation.
-- Production behaviour unchanged: default config resolves all
-  scans to hybrid-v6, same prompt and calibration. Only
-  hybrid-v6 executes in this pass; a routed non-hybrid engine is
-  recorded honestly in provenance while hybrid runs. Never faked.
+## Production default: complete/full AI
+Zayne ordered complete AI scan in this build. Default config
+(version 2) resolves every scan to ai-gemini-full; when
+SCORE_GEMINI_API_KEY (paid primary) is configured and wins the
+attempt, provenance records ai-paid-provider. The AI judges the
+whole face from front + side: bone, harmony, leanness, skin,
+eyes, hair, regions (Pro), overall PSL /8 and Potential. No
+geometry numbers are sent, no capped slice, no double counting.
+Native uses the stored final directly and never re-derives the
+hybrid for full-AI or automated scans. Cache version 9 forces
+one re-score of hybrid-cached photos.
 
-## Designed, not yet executed
-- Engine executors: automated-v1 (on-device/server geometry
-  module), ai-gemini-full (AI final score prompt), ai-paid-
-  provider (paid key or other provider adapter). Each needs its
-  own calibration validation before rollout above guardrail cap.
-- Shadow execution: run shadow engine on same inputs after the
-  production result, store comparison row (engine, score delta,
-  criteria delta, latency, cost) in scan_engine_evals, never
-  shown to user. Decision + logging exist; execution waits for
-  eval storage so quota is never burned silently.
-- Evaluation: same-input comparison dashboard from provenance +
-  eval rows, anchor set regression gate before any rollout
-  increase, automatic rollback if failure rate or score drift
-  crosses threshold.
-- Admin UI for scoring_engine config in /admin/settings.
+Models: Flash Preview primary, Flash Lite fallback, max 2
+attempts, structured output, request id and provenance logged.
+Anchor probe 2026-12-25 (front only, temp 0, Flash Preview raw):
+ba-before 4.8, Liam 5.8, dating 6.5, morph 7.0, chad 7.0.
+Transparent per-model linear calibration in
+src/lib/score-calibration.ts maps raw to product scale
+(4.8->2.4, 5.8->4.8, 6.5->6.4, 7.0->7.6). No floor; Potential
+banded 5-7.5 above score, elite edge excepted. Lite fallback
+has its own mapping; its anchor ordering was weaker.
 
-## Rollout playbook
-1. Shadow first, compare on real inputs.
-2. 1-5% rollout, targeted platform/cohort.
-3. Watch failure code mix, latency, score distribution.
-4. Raise percent in steps; rollback is one config edit or
-   SCORE_ENGINE_FORCE=hybrid-v6.
+## Executors
+- hybrid-v6: provider soft criteria + geometry capped-slice
+  assembly in the route. Instant rollback target.
+- ai-gemini-full: full AI, free pool.
+- ai-paid-provider: full AI, paid primary key leads, free pool
+  fallback only. Activation needs Zayne's paid key + spend cap.
+- automated-v1: geometry-only executor, zero provider spend.
+  Uses native geometryPsl, else bucket composite. Unmeasured
+  traits stay null, never invented. Guardrail: max 5% rollout
+  and never silent default until automatedApproved:true after
+  held-out evaluation. Native geometry modules (segmentation,
+  skin/hair measurement) are not server executors yet; that is
+  the exact blocker for a richer automated engine.
+
+## Switching
+Config order: SCORE_ENGINE_FORCE env > app_settings
+"scoring_engine" > SCORE_ENGINE_CONFIG env > defaults.
+Examples: {"defaultEngine":"hybrid-v6"} rolls back instantly;
+{"defaultEngine":"ai-paid-provider"} once the paid key exists;
+{"rolloutEngine":"automated-v1","rolloutPercent":5} tests
+automated on a slice. Provenance on every scan: requested,
+executed, version, bucket, guardrail, key tier, model, attempts.
+
+Proof: scripts/scoring-executors.test.mjs switches config for
+each engine and assembles full-AI and automated through the
+same contract; scripts/scoring-engine.test.mjs covers rollout,
+guardrail and rollback force.

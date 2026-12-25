@@ -1,13 +1,14 @@
 /**
  * Switchable scoring engines (2026-12-25). Server-side router
  * foundation: the phone never needs an update to change engines.
- * Current production behaviour is unchanged: default config
- * resolves every scan to hybrid-v6 exactly as before.
+ * Production default (Zayne, 2026-12-25): complete/full AI scan
+ * (ai-gemini-full, or ai-paid-provider when the paid primary key
+ * is configured). Hybrid remains one config edit away.
  *
  * Engines:
- *  - hybrid-v6        automated structure + AI soft slice (prod)
+ *  - hybrid-v6        automated structure + AI soft slice
  *  - automated-v1     full automated, UNPROVED, guardrailed
- *  - ai-gemini-full   full AI judgement, Gemini free pool
+ *  - ai-gemini-full   full AI judgement, Gemini free pool (prod)
  *  - ai-paid-provider full AI, paid primary key/provider
  *
  * Config source order: SCORE_ENGINE_FORCE env (instant rollback)
@@ -42,8 +43,8 @@ export interface EngineConfig {
 }
 
 export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
-  version: 1,
-  defaultEngine: "hybrid-v6",
+  version: 2,
+  defaultEngine: "ai-gemini-full",
   rolloutPercent: 0,
   rolloutEngine: null,
   shadowEngine: null,
@@ -166,7 +167,7 @@ export function decideEngine(
   // Guardrail: unproved automated can never be the silent
   // default for everyone. It needs explicit approval.
   if (engine === "automated-v1" && !config.automatedApproved && !inRollout) {
-    engine = "hybrid-v6";
+    engine = DEFAULT_ENGINE_CONFIG.defaultEngine;
     guardrailApplied = true;
   }
 
@@ -186,4 +187,26 @@ export function keyTierOf(
   env: Record<string, string | undefined>
 ): "paid-primary" | "free-pool" {
   return env.SCORE_GEMINI_API_KEY?.trim() ? "paid-primary" : "free-pool";
+}
+
+/** Which engine actually executes for a decision, given whether
+ *  the paid primary key is configured and whether the winning
+ *  attempt used it. Full AI on the paid key is ai-paid-provider;
+ *  full AI on the free pool is ai-gemini-full. Hybrid and the
+ *  (not yet executable) automated engine keep their ids. */
+export function executedEngine(
+  requested: EngineId,
+  paidKeyConfigured: boolean,
+  winningKeyIsPaid: boolean
+): EngineId {
+  if (requested === "ai-gemini-full" || requested === "ai-paid-provider") {
+    return paidKeyConfigured && winningKeyIsPaid
+      ? "ai-paid-provider"
+      : "ai-gemini-full";
+  }
+  return requested;
+}
+
+export function isFullAiEngine(engine: EngineId): boolean {
+  return engine === "ai-gemini-full" || engine === "ai-paid-provider";
 }

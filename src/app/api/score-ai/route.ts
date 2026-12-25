@@ -145,9 +145,11 @@ import {
   type ScanErrorCode,
 } from "../../../lib/score-reliability";
 import { calibrateLiteEntries } from "../../../lib/score-calibration";
+import { getExecutor } from "../../../lib/scoring-executors";
 import {
-  decideEngine, keyTierOf, resolveEngineConfig,
-  DEFAULT_ENGINE_CONFIG, type EngineConfig,
+  decideEngine, executedEngine, isFullAiEngine, keyTierOf,
+  resolveEngineConfig, DEFAULT_ENGINE_CONFIG,
+  type EngineConfig, type EngineId,
 } from "../../../lib/scoring-engine";
 
 export const maxDuration = 60;
@@ -429,6 +431,7 @@ type Potential = {
 // ONE signal. Returned in every success response so a score's prompt
 // is provable from the response itself.
 const PROMPT_VERSION = 7;
+const FULL_AI_PROMPT_VERSION = 8;
 
 const SYSTEM_PROMPT = [
   "You are the final PSL judge for MewMax. You hold the ranking criteria and you match this face against them.",
@@ -580,6 +583,61 @@ function buildUserText(
   return lines.join("\n");
 }
 
+
+/** Complete/full AI scan prompt (Zayne, 2026-12-25): the AI
+ *  judges the WHOLE face from front + side photos. No geometry
+ *  numbers are sent, so nothing is double counted and no capped
+ *  slice limits the judgement. Harsh earned /8 scale, no floor. */
+function buildFullAiUserText(
+  includeRegions: boolean,
+  hasSide: boolean,
+  gender: string | null
+): string {
+  const sideLine = hasSide
+    ? "Two photos are attached: front first, side profile second. Use the side for jaw and chin projection, forehead slope, neck and submental reads."
+    : "One front photo is attached. No side photo is provided; judge projection cautiously and say where a side photo would have helped.";
+  const sexLine =
+    gender === "female"
+      ? "\nThe subject is FEMALE. Score against female norms: a softer jaw is normal for a woman, not weak bone. Judge the bone she has."
+      : gender === "male"
+        ? "\nThe subject is MALE. Score against male norms."
+        : "";
+  const lines: string[] = [
+    "You are the complete PSL judge for MewMax. Judge the WHOLE face yourself from the photos: bone, harmony, leanness, skin, eyes, hair, and the overall PSL. No measurements are provided and none override you." + sexLine,
+    "",
+    "Score each criterion 0-100 (50 = average). Reason first, then the score; the score must match the description.",
+    "",
+    "1. boneStructure - visible bone: jaw width and definition, cheekbone prominence, brow and chin projection. Side photo: jaw/chin projection, forehead slope. 85+ = sharp projected bone on every read, genuinely rare. 65 = clearly strong. 50 = average. 35 = weak or recessed throughout.",
+    "2. harmony - proportion and balance: facial thirds, midface compactness, eye spacing, feature balance, symmetry. 85+ = near ideal proportions, rare. 65 = clearly harmonious. 50 = average proportions. 35 = clear proportion faults.",
+    "3. facialLeanness - facial fat and how it hides bone: jawline sharpness, cheek hollowing, neck and submental definition. 85+ = razor jawline, hollow cheeks, rare. 65 = lean and defined. 50 = average fullness. 35 = jawline buried, clearly carrying fat. Punish facial fat clearly; softness is not bone.",
+    "4. skinQuality - clarity, texture, acne, redness, tone evenness. Discount filters. 85+ = flawless, rare. 65 = clear and even. 50 = average. 35 = visible faults throughout.",
+    "5. eyeArea - eyelids, under-eye, eye shape, brow. Ignore lighting shadows. 85+ = striking, rare. 65 = clearly good. 50 = average. 35 = heavy lids, dark under-eye, weak shape.",
+    "6. hairFraming - hairline, fullness, framing. If no hair is visible return null with the reason. 85+ = excellent, rare. 65 = clearly good. 50 = average. 35 = receding or thin.",
+    "7. photoQuality - how well the photos serve scoring. Confidence signal only, never a face score. A bad photo means more nulls, not lower scores.",
+  ];
+  if (includeRegions) {
+    lines.push(
+      "",
+      "ALSO score the 4 face regions fresh from the photos, same 0-100 scale: eyes, midface, lowerThird, upperThird."
+    );
+  }
+  lines.push(
+    "",
+    "OVERALL PSL - your complete judgement on the /8 scale. Harsh and earned, no floor, no flattery:",
+    "8 = near flawless, almost never correct. 7.5-7.9 = exceptional elite. 7 = elite, rarer than 1 in 1000. 6 = model level, bone harmony and leanness all strong together, rare. 5 = clearly attractive. 4 = average. 3 = below average with clear faults. 2 = weak, for example heavy facial fat over weak bone. 1 or below = severe faults. Most faces land 2.5-4.5. A merely handsome face is 4.5-5.5, not 7. Do not give any criterion 65+ unless it would stand out in a room of 100 people, or 80+ unless model level. Heavy facial fat or weak bone caps the overall below 3.5 no matter how good skin or eyes are. Every point is earned; weak bone, fat, bad skin or bad harmony each pull the overall down even when another trait is strong.",
+    "",
+    "POTENTIAL: currentEstimate must equal your overall PSL. headroom = realistic gain from fixing the fixable only (leanness, skin, hair, grooming), 0 when already high, maximum 1.5. value = currentEstimate + headroom. Reason names the improvements and must match the headroom size.",
+    "",
+    "PHOTOS: " + sideLine,
+    "",
+    "Return exactly this shape, nothing else. Reason FIRST, then score:",
+    includeRegions
+      ? '{ "boneStructure": { "reason": "...", "score": 0-100 or null }, "harmony": { "reason": "...", "score": ... }, "facialLeanness": { "reason": "...", "score": ... }, "skinQuality": { "reason": "...", "score": ... }, "eyeArea": { "reason": "...", "score": ... }, "hairFraming": { "reason": "...", "score": ... }, "photoQuality": { "reason": "...", "score": ... }, "regions": { "eyes": { "reason": "...", "score": ... }, "midface": { "reason": "...", "score": ... }, "lowerThird": { "reason": "...", "score": ... }, "upperThird": { "reason": "...", "score": ... } }, "overall": { "reason": "...", "score": 0-8 or null }, "potential": { "value": 0-8 or null, "reason": "...", "currentEstimate": 0-8 or null, "headroom": 0-1.5 or null } }'
+      : '{ "boneStructure": { "reason": "...", "score": 0-100 or null }, "harmony": { "reason": "...", "score": ... }, "facialLeanness": { "reason": "...", "score": ... }, "skinQuality": { "reason": "...", "score": ... }, "eyeArea": { "reason": "...", "score": ... }, "hairFraming": { "reason": "...", "score": ... }, "photoQuality": { "reason": "...", "score": ... }, "overall": { "reason": "...", "score": 0-8 or null }, "potential": { "value": 0-8 or null, "reason": "...", "currentEstimate": 0-8 or null, "headroom": 0-1.5 or null } }'
+  );
+  return lines.join("\n");
+}
+
 async function callGemini(
   model: string,
   apiKey: string,
@@ -589,7 +647,8 @@ async function callGemini(
   timeoutMs: number,
   sidePhoto?: { base64: string; mimeType: string } | null,
   includeRegions = true,
-  raceSignal?: AbortSignal
+  raceSignal?: AbortSignal,
+  fullAi = false
 ): Promise<Response> {
   // Key is passed as a query param per the Gemini API contract; it is never logged.
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -613,7 +672,7 @@ async function callGemini(
         // Strict structured output mirroring the prompt shape.
         // Prompt meaning and calibration unchanged; malformed
         // JSON simply stops reaching the parser.
-        responseSchema: scoringResponseSchema(includeRegions),
+        responseSchema: scoringResponseSchema(includeRegions, fullAi),
         temperature: SCORING_TEMPERATURE,
         thinkingConfig: { thinkingLevel: thinkingLevelFor(model) },
         // 10 scored items in pro mode (6 criteria + 4 regions),
@@ -715,12 +774,14 @@ function parseEntry(entry: unknown): CriterionScore {
  */
 function parseScoring(
   rawText: string,
-  includeRegions: boolean
+  includeRegions: boolean,
+  fullAi = false
 ): {
-  criteria: Criteria;
+  criteria: Criteria & { harmony?: CriterionScore };
   regions: Regions | null;
   potential: Potential;
   rawMean: number | null;
+  overall: { score: number | null; reason: string } | null;
 } | null {
   let parsed: unknown;
   try {
@@ -733,13 +794,14 @@ function parseScoring(
   const unwrapped = Array.isArray(parsed) ? parsed[0] : parsed;
   if (typeof unwrapped !== "object" || unwrapped === null) return null;
   const obj = unwrapped as Record<string, unknown>;
-  const criteria = {} as Criteria;
+  const criteria = {} as Criteria & { harmony?: CriterionScore };
   let valid = 0;
   for (const name of CRITERIA) {
     const entry = parseEntry(obj[name]);
     if (entry.score !== null || entry.reason.length > 0) valid += 1;
     criteria[name] = entry;
   }
+  if (fullAi) criteria.harmony = parseEntry(obj.harmony);
   if (valid === 0) return null;
   let regions: Regions | null = null;
   const robj =
@@ -797,7 +859,19 @@ function parseScoring(
           : null,
     };
   }
-  return { criteria, regions, potential, rawMean };
+  let overall: { score: number | null; reason: string } | null = null;
+  if (fullAi) {
+    const o = obj.overall;
+    if (typeof o === "object" && o !== null) {
+      const os = numericValue((o as { score?: unknown }).score);
+      const orr = (o as { reason?: unknown }).reason;
+      overall = {
+        score: os === null ? null : round2(clamp(os, 0, 8)),
+        reason: typeof orr === "string" ? orr.slice(0, 200) : "",
+      };
+    }
+  }
+  return { criteria, regions, potential, rawMean, overall };
 }
 
 /** Mean of the non-null AI face criteria (all six). Null when all
@@ -1078,8 +1152,20 @@ function anchorPotential(potential: Potential, blendedPsl: number | null): Poten
  *  only with a reason. Pro regions need at least three numeric reads. */
 function passesScoringQualityGate(
   parsed: NonNullable<ReturnType<typeof parseScoring>>,
-  includeRegions: boolean
+  includeRegions: boolean,
+  fullAi = false
 ): boolean {
+  if (fullAi) {
+    const coreFull = [
+      parsed.criteria.boneStructure,
+      parsed.criteria.harmony,
+      parsed.criteria.facialLeanness,
+      parsed.criteria.skinQuality,
+      parsed.criteria.eyeArea,
+    ];
+    if (coreFull.some((e) => !e || e.score === null)) return false;
+    if (!parsed.overall || parsed.overall.score === null) return false;
+  }
   const core = [
     parsed.criteria.boneStructure,
     parsed.criteria.facialLeanness,
@@ -1101,7 +1187,8 @@ type Attempt =
   | {
       ok: true;
       model: string;
-      criteria: Criteria;
+      criteria: Criteria & { harmony?: CriterionScore };
+      overall: { score: number | null; reason: string } | null;
       regions: Regions | null;
       potential: Potential;
       rawMean: number | null;
@@ -1134,7 +1221,8 @@ async function tryAttempt(
   userText: string,
   includeRegions: boolean,
   timeoutMs: number,
-  sidePhoto?: { base64: string; mimeType: string } | null
+  sidePhoto?: { base64: string; mimeType: string } | null,
+  fullAi = false
 ): Promise<Attempt> {
   const attemptStart = Date.now();
   const fail = (
@@ -1154,7 +1242,7 @@ async function tryAttempt(
   try {
     const res = await callGemini(
       model, apiKey, photoBase64, mimeType, userText,
-      timeoutMs, sidePhoto, includeRegions
+      timeoutMs, sidePhoto, includeRegions, undefined, fullAi
     );
     const body = await res.text();
     if (!res.ok) {
@@ -1172,15 +1260,15 @@ async function tryAttempt(
         meta.blockReason ? `blocked: ${meta.blockReason}` : "empty gemini reply",
         { finishReason: meta.finishReason });
     }
-    const parsed = parseScoring(text, includeRegions);
-    if (parsed === null || !passesScoringQualityGate(parsed, includeRegions)) {
+    const parsed = parseScoring(text, includeRegions, fullAi);
+    if (parsed === null || !passesScoringQualityGate(parsed, includeRegions, fullAi)) {
       return fail("provider_bad_output",
         parsed === null ? "unparseable criteria" : "incomplete criteria",
         { finishReason: meta.finishReason });
     }
     return {
       ok: true, model,
-      criteria: parsed.criteria, regions: parsed.regions,
+      criteria: parsed.criteria, overall: parsed.overall, regions: parsed.regions,
       potential: parsed.potential, rawMean: parsed.rawMean,
       finishReason: meta.finishReason, usage: meta.usage,
       latencyMs: Date.now() - attemptStart,
@@ -1476,20 +1564,6 @@ export async function POST(req: NextRequest) {
   const photoHash = typeof b.photoHash === "string" && /^[a-f0-9]{16,128}$/i.test(b.photoHash)
     ? b.photoHash : null;
 
-  // Idempotent replay: same request id or same photo identity
-  // from this user returns the stored success, zero provider spend.
-  const idemKeys = [
-    `${ent.userId}:req:${scanRequestId}`,
-    ...(photoHash ? [`${ent.userId}:photo:${photoHash}:${includeRegions ? "pro" : "free"}`] : []),
-  ];
-  for (const key of idemKeys) {
-    const replay = idempotencyGet(key);
-    if (replay) {
-      logScan({ scanRequestId, stage: "idempotent_replay", latencyMs: Date.now() - startedAt });
-      return NextResponse.json({ ...replay, scanRequestId, idempotentReplay: true });
-    }
-  }
-
   const engineConfig = await loadEngineConfig();
   const engineDecision = decideEngine(engineConfig, {
     userId: ent.userId,
@@ -1498,11 +1572,17 @@ export async function POST(req: NextRequest) {
     cohort: typeof b.cohort === "string" ? b.cohort : null,
     forceEngine: process.env.SCORE_ENGINE_FORCE ?? null,
   });
-  // Only hybrid-v6 executes in this pass. A routed non-hybrid
-  // engine is recorded honestly and hybrid runs, never faked.
+  // Complete/full AI executes for real (2026-12-25). Automated
+  // is not executable yet: hybrid runs and provenance says so.
+  // engineExecuted is finalised on the winning attempt (paid key
+  // win = ai-paid-provider, free pool win = ai-gemini-full).
+  const paidKeyConfigured = Boolean(process.env.SCORE_GEMINI_API_KEY?.trim());
   const engineProvenance = {
     engineRequested: engineDecision.engine,
-    engineExecuted: "hybrid-v6",
+    engineExecuted:
+      engineDecision.engine === "automated-v1"
+        ? "automated-v1"
+        : executedEngine(engineDecision.engine, paidKeyConfigured, paidKeyConfigured),
     engineVersion: engineDecision.engineVersion,
     shadowEngine: engineDecision.shadowEngine,
     rolloutBucket: engineDecision.bucket,
@@ -1512,9 +1592,24 @@ export async function POST(req: NextRequest) {
     keyTier: keyTierOf(process.env),
   };
   logScan({ scanRequestId, stage: "engine_decision", ...engineProvenance });
+  // Idempotent replay: same request id or same photo identity
+  // from this user returns the stored success, zero provider spend.
+  const idemKeys = [
+    `${ent.userId}:req:${scanRequestId}:${engineDecision.engine}`,
+    ...(photoHash ? [`${ent.userId}:photo:${photoHash}:${includeRegions ? "pro" : "free"}:${engineDecision.engine}`] : []),
+  ];
+  for (const key of idemKeys) {
+    const replay = idempotencyGet(key);
+    if (replay) {
+      logScan({ scanRequestId, stage: "idempotent_replay", latencyMs: Date.now() - startedAt });
+      return NextResponse.json({ ...replay, scanRequestId, idempotentReplay: true });
+    }
+  }
+
   const executeArgs: ExecuteArgs = {
     startedAt, scanRequestId, photo, mimeType, sidePhoto, geometry,
     includeRegions, isPro, authMs: ent.authMs, bodyMs, idemKeys, engineProvenance,
+    engineRequested: engineDecision.engine, paidKeyConfigured,
   };
   // Durable job mode (2026-12-25): claim a scan_jobs row, run in
   // after(), answer 202. Phone polls GET by scan_request_id, so a
@@ -1556,6 +1651,8 @@ interface ExecuteArgs {
   bodyMs: number;
   idemKeys: string[];
   engineProvenance: Record<string, unknown>;
+  engineRequested: EngineId;
+  paidKeyConfigured: boolean;
 }
 
 /** Provider execution: at most two attempts, primary then a
@@ -1565,6 +1662,48 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
   const { startedAt, scanRequestId, photo, mimeType, sidePhoto, geometry, includeRegions, isPro, idemKeys } = args;
   const ent = { authMs: args.authMs };
   const bodyMs = args.bodyMs;
+  // Full automated executor: geometry only, zero provider spend.
+  // Router guardrail caps it at 5% until approved; provenance
+  // records automated-v1 honestly.
+  if (args.engineRequested === "automated-v1") {
+    const out = getExecutor("automated-v1").assemble({
+      geometry, rawOverall: null, model: "automated",
+    });
+    if (out.finalPsl === null) {
+      return { status: 503, body: { ok: false, error: "ai_unavailable", code: "bad_request", detail: "automated engine needs geometry", scanRequestId, attempts: 0 } };
+    }
+    const nullEntry = (reason: string) => ({ score: null, reason });
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const criteria = {
+      boneStructure: { score: num(geometry?.definition), reason: "geometry definition" },
+      harmony: { score: num(geometry?.harmony), reason: "geometry harmony" },
+      facialLeanness: nullEntry("not measured by automated engine"),
+      skinQuality: nullEntry("not measured by automated engine"),
+      eyeArea: nullEntry("not measured by automated engine"),
+      hairFraming: nullEntry("not measured by automated engine"),
+      photoQuality: nullEntry("not measured by automated engine"),
+    } as Criteria & { harmony?: CriterionScore };
+    const engineFinal = { ...args.engineProvenance, engineExecuted: "automated-v1", keyTier: "none" };
+    const responseBody = successBody(
+      "automated-v1", criteria, null,
+      anchorPotential(
+        { value: null, reason: "automated estimate", currentEstimate: out.finalPsl, headroom: 0.5 },
+        out.finalPsl
+      ),
+      { blendedPsl: out.finalPsl, hybrid: null }, null, null,
+      null, sidePhoto !== null, Date.now() - startedAt,
+      { scanRequestId, attempts: 0, finishReason: null, usage: { input: null, output: null, thinking: null }, engine: engineFinal },
+      {
+        rawOverall: typeof out.record.rawOverall === "number" ? out.record.rawOverall : null,
+        calibratedOverall: out.finalPsl,
+        calibrationSlope: 1, calibrationIntercept: 0,
+        overallReason: `automated:${String(out.record.source ?? "geometry")}`,
+      }
+    );
+    for (const key of idemKeys) idempotencySet(key, responseBody);
+    logScan({ scanRequestId, stage: "success", model: "automated-v1", attempts: 0, latencyMs: Date.now() - startedAt });
+    return { status: 200, body: responseBody };
+  }
   const keys = getApiKeys();
   if (keys.length === 0) return { status: 503, body: { ok: false, error: "no_keys", code: "no_keys", detail: "no gemini keys configured", scanRequestId } };
 
@@ -1572,9 +1711,19 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
     typeof geometry?.gender === "string" &&
     (geometry.gender === "male" || geometry.gender === "female")
       ? geometry.gender : null;
-  const userText = buildUserText(geometry, includeRegions, sidePhoto !== null, gender);
-  const keyOrder = orderedKeyIndexes(keys.length, Date.now());
-  const plan = buildAttemptPlan(FLASH_LEAD, FLASH_ALT, keyOrder);
+  const fullAi = isFullAiEngine(args.engineRequested);
+  const userText = fullAi
+    ? buildFullAiUserText(includeRegions, sidePhoto !== null, gender)
+    : buildUserText(geometry, includeRegions, sidePhoto !== null, gender);
+  // Paid primary key (index 0 when configured) always carries the
+  // first attempt; free pool is fallback capacity only.
+  const rotated = orderedKeyIndexes(keys.length, Date.now());
+  const keyOrder = args.paidKeyConfigured
+    ? [0, ...rotated.filter((i) => i !== 0)]
+    : rotated;
+  const plan = fullAi
+    ? buildAttemptPlan(FLASH_ALT, FLASH_LEAD, keyOrder)
+    : buildAttemptPlan(FLASH_LEAD, FLASH_ALT, keyOrder);
 
   // Model budget starts now, after auth + body: those stages
   // never steal provider time. Still capped inside maxDuration.
@@ -1599,7 +1748,7 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
     const timeoutMs = Math.min(i === 0 ? PRIMARY_TIMEOUT_MS : FALLBACK_TIMEOUT_MS, remaining);
     const attempt = await tryAttempt(
       step.model, keys[step.keyIndex], photo, mimeType, userText,
-      includeRegions, timeoutMs, sidePhoto
+      includeRegions, timeoutMs, sidePhoto, fullAi
     );
     logScan({
       scanRequestId, stage: "attempt", attempt: i + 1, model: step.model,
@@ -1617,17 +1766,57 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
               regions: attempt.regions ? calibrateLiteEntries(attempt.regions) : null,
             }
           : attempt;
-      const hybrid = assembleHybrid(geometry, calibratedAttempt.criteria);
-      const responseBody = successBody(
-        calibratedAttempt.model, calibratedAttempt.criteria,
-        calibratedAttempt.regions,
-        anchorPotential(calibratedAttempt.potential, hybrid.blendedPsl),
-        hybrid, gPartOf(geometry),
-        aPartOf(calibratedAttempt.criteria, calibratedAttempt.regions),
-        calibratedAttempt.rawMean, sidePhoto !== null,
-        Date.now() - startedAt,
-        { scanRequestId, attempts: i + 1, finishReason: attempt.finishReason, usage: attempt.usage, engine: args.engineProvenance }
-      );
+      const winningKeyIsPaid = args.paidKeyConfigured && step.keyIndex === 0;
+      const engineFinal = {
+        ...args.engineProvenance,
+        engineExecuted: executedEngine(
+          args.engineRequested, args.paidKeyConfigured, winningKeyIsPaid
+        ),
+        keyTier: winningKeyIsPaid ? "paid-primary" : "free-pool",
+      };
+      let responseBody: Record<string, unknown>;
+      if (fullAi) {
+        // Complete AI assembly: the AI overall, transparently
+        // calibrated per model, IS the score. No geometry, no
+        // capped slice, no double counting.
+        const rawOverall = attempt.overall?.score ?? null;
+        const assembled = getExecutor(
+          engineFinal.engineExecuted as EngineId
+        ).assemble({ geometry, rawOverall, model: attempt.model });
+        const finalPsl = assembled.finalPsl;
+        const calib = {
+          slope: Number(assembled.record.calibrationSlope ?? 1),
+          intercept: Number(assembled.record.calibrationIntercept ?? 0),
+        };
+        responseBody = successBody(
+          calibratedAttempt.model, calibratedAttempt.criteria,
+          calibratedAttempt.regions,
+          anchorPotential(calibratedAttempt.potential, finalPsl),
+          { blendedPsl: finalPsl, hybrid: null }, null, null,
+          calibratedAttempt.rawMean, sidePhoto !== null,
+          Date.now() - startedAt,
+          { scanRequestId, attempts: i + 1, finishReason: attempt.finishReason, usage: attempt.usage, engine: engineFinal },
+          {
+            rawOverall,
+            calibratedOverall: finalPsl,
+            calibrationSlope: calib.slope,
+            calibrationIntercept: calib.intercept,
+            overallReason: attempt.overall?.reason ?? "",
+          }
+        );
+      } else {
+        const hybrid = assembleHybrid(geometry, calibratedAttempt.criteria);
+        responseBody = successBody(
+          calibratedAttempt.model, calibratedAttempt.criteria,
+          calibratedAttempt.regions,
+          anchorPotential(calibratedAttempt.potential, hybrid.blendedPsl),
+          hybrid, gPartOf(geometry),
+          aPartOf(calibratedAttempt.criteria, calibratedAttempt.regions),
+          calibratedAttempt.rawMean, sidePhoto !== null,
+          Date.now() - startedAt,
+          { scanRequestId, attempts: i + 1, finishReason: attempt.finishReason, usage: attempt.usage, engine: engineFinal }
+        );
+      }
       for (const key of idemKeys) idempotencySet(key, responseBody);
       logScan({ scanRequestId, stage: "success", model: attempt.model, attempts: i + 1, latencyMs: Date.now() - startedAt });
       return { status: 200, body: responseBody };
@@ -1654,7 +1843,7 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
 
 function successBody(
   model: string,
-  criteria: Criteria,
+  criteria: Criteria & { harmony?: CriterionScore },
   regions: Regions | null,
   potential: Potential,
   hybrid: HybridResult,
@@ -1669,6 +1858,13 @@ function successBody(
     finishReason: string | null;
     usage: { input: number | null; output: number | null; thinking: number | null };
     engine: Record<string, unknown>;
+  },
+  fullAi?: {
+    rawOverall: number | null;
+    calibratedOverall: number | null;
+    calibrationSlope: number;
+    calibrationIntercept: number;
+    overallReason: string;
   }
 ): Record<string, unknown> {
   return {
@@ -1676,7 +1872,8 @@ function successBody(
     model,
     // Which prompt scored this photo — provenance, and the deploy
     // check: poll until this reads the new version.
-    promptVersion: PROMPT_VERSION,
+    promptVersion: fullAi ? FULL_AI_PROMPT_VERSION : PROMPT_VERSION,
+    ...(fullAi ? { fullAi } : {}),
     criteria,
     regions,
     potential,

@@ -52,7 +52,7 @@ export default function ResetPasswordPage() {
       setError(err.message);
       return;
     }
-    router.push("/portal");
+    router.push("/kv2");
   };
 
   return (
@@ -72,11 +72,7 @@ export default function ResetPasswordPage() {
           ) : !ready ? (
             <p className="text-sm leading-relaxed text-muted">
               This reset link is invalid or has expired. Request a fresh
-              one from the{" "}
-              <a href="/login" className="font-bold text-gold-soft underline">
-                log in page
-              </a>{" "}
-              (Forgot your password?).
+              one from the admin access page (Forgot your password?).
             </p>
           ) : (
             <form onSubmit={onSubmit} className="space-y-3">

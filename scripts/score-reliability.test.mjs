@@ -40,4 +40,7 @@ assert.ok(free.required.includes("potential"));
 const pro = scoringResponseSchema(true);
 assert.ok(pro.required.includes("regions"));
 assert.deepEqual(pro.properties.boneStructure.required, ["reason", "score"]);
+const full = scoringResponseSchema(true, true);
+assert.ok(full.required.includes("harmony") && full.required.includes("overall"));
+assert.ok(!("overall" in pro.properties));
 console.log("score-reliability tests passed");

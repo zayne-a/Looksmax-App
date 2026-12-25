@@ -22,8 +22,7 @@ import { useAppSettings } from "@/lib/use-settings";
 
 /** Routes that stay reachable during maintenance. */
 const EXEMPT_PREFIXES = [
-  "/login",
-  "/signup",
+  "/kv2",
   "/reset-password",
   "/auth",
   "/admin",
@@ -81,14 +80,7 @@ export default function AppSettingsGate({ children }: { children: ReactNode }) {
             {settings.maintenance.message}
           </p>
           <p className="mt-6 text-xs text-muted">
-            Admin?{" "}
-            <a
-              href="/login"
-              className="font-semibold text-gold hover:underline"
-            >
-              Sign in
-            </a>{" "}
-            — admins keep full access while maintenance is on.
+            Admin access is restricted.
           </p>
         </div>
       </main>
