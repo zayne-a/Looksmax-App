@@ -5,6 +5,7 @@ import { AppProvider } from "@/lib/store";
 import SiteChrome from "@/components/SiteChrome";
 import DeferredSupportChat from "@/components/DeferredSupportChat";
 import AppSettingsGate from "@/components/AppSettingsGate";
+import ThemeApplier from "@/components/ThemeApplier";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -73,9 +74,16 @@ export default function RootLayout({
     <html lang="en" className={`${inter.variable} ${archivo.variable}`}>
       <body>
         <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(!location.pathname.startsWith('/admin')&&!location.pathname.startsWith('/kv2')){var v=JSON.parse(localStorage.getItem('mewmax-theme-vars')||'{}');for(var k in v)document.documentElement.style.setProperty(k,v[k]);if(Object.keys(v).length)document.documentElement.dataset.themeApplied='1'}}catch(e){}",
+          }}
+        />
+        <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
         />
+        <ThemeApplier />
         <AppProvider>
           <AppSettingsGate>
             <SiteChrome>{children}</SiteChrome>

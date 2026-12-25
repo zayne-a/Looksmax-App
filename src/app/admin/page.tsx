@@ -1,151 +1,644 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Card, Eyebrow } from "@/components/ui";
 import AdminGate from "@/components/admin/AdminGate";
 
 /**
- * /admin — the admin home (2026-10-22). One landing for every
- * section of the console plus a live stats strip from
- * /api/admin/overview (real service-role counts — nothing cached,
- * nothing estimated). The whole page sits behind AdminGate: anyone
- * who isn't a signed-in admin sees the app's 404 instead.
+ * /admin — MewMax control centre (2026-12-25). Cloudflare-style
+ * management surface behind AdminGate (non-admins see 404, exactly
+ * as before). Data: /api/admin/control, real Supabase counts and
+ * live health checks only, honest empty states. Own dense dark
+ * design, deliberately not the website editorial theme.
  */
 
-interface Overview {
-  totalUsers: number | null;
-  proUsers: number | null;
-  totalScans: number | null;
-  signups7d: number | null;
-  pendingVerifications: number | null;
-  pendingSubmissions: number | null;
-  forumPosts: number | null;
+type Tab = "overview" | "analytics" | "users" | "pages" | "domains" | "links" | "architecture" | "themes" | "controls";
+
+interface Control {
+  generatedAt: string;
+  counts: Record<string, number | null>;
+  series: { signups: { date: string; count: number }[]; scans: { date: string; count: number }[] };
+  engineMix: Record<string, number>;
+  jobs: { total: number; byStatus: Record<string, number>; failures: Record<string, number>; avgAttempts: number | null } | null;
+  jobsSource: string;
+  recentUsers: { id: string; email: string | null; created_at: string; is_premium: boolean; is_admin: boolean }[];
+  engineConfig: {
+    version: number; defaultEngine: string; rolloutPercent: number;
+    rolloutEngine: string | null; shadowEngine: string | null; automatedApproved: boolean;
+  };
+  settings: { maintenance: unknown; announcement: unknown; features: unknown; trialDays: unknown };
+  readiness: { paidKeyConfigured: boolean; geminiPoolKeys: number; supabaseService: boolean; cloudflareConfigured: boolean; engineForceEnv: string | null; adminHostEnforced: boolean; adminHosts: string[] };
+  domains: { host: string; role: string; state: string; ssl: string; dns: { registered: boolean | null; nameservers: number | null } | null }[];
+  links: { label: string; group: string; url: string; status: number | null; ms: number; ok: boolean }[];
+  theme: {
+    active: { preset: string; version: number };
+    presets: { id: string; name: string; mood: string; swatches: string[] }[];
+  };
 }
 
-const SECTIONS: {
-  href: string;
-  title: string;
-  text: string;
-}[] = [
-  {
-    href: "/admin/content",
-    title: "Content",
-    text: "Funnel media, Omegle clips, replays, creator examples, research and animations — everything the site and app render.",
-  },
-  {
-    href: "/admin/users",
-    title: "Users & Pro",
-    text: "Owner admins, Pro grants by email, the full user directory, and admin promotions.",
-  },
-  {
-    href: "/admin/portal",
-    title: "Portal review",
-    text: "Creator verification requests and video submissions waiting for a decision.",
-  },
-  {
-    href: "/admin/forum",
-    title: "Forum moderation",
-    text: "The community forum's latest posts and comments, with delete powers.",
-  },
-  {
-    href: "/admin/settings",
-    title: "App settings",
-    text: "Maintenance mode, the home announcement, feature switches and the free-trial length.",
-  },
-  {
-    href: "/admin/coupons",
-    title: "Coupons",
-    text: "Discount codes and their % off — create, switch and re-price. Monthly + Yearly plans only.",
-  },
-  {
-    href: "/admin/funnel",
-    title: "Funnel media (legacy)",
-    text: "The original funnel-slot console. The Content section covers the same slots now; this stays for the classic view.",
-  },
-];
+const C = {
+  bg: "#07090d", panel: "#0e1219", panel2: "#121826", border: "#1f2735",
+  text: "#f2f5f9", muted: "#93a1b3", mint: "#2dd4bf", gold: "#facc15",
+  rose: "#fb7185", blue: "#60a5fa", violet: "#a78bfa", green: "#4ade80",
+};
+const panel: React.CSSProperties = {
+  background: C.panel, border: `1px solid ${C.border}`, borderRadius: 16, padding: 18,
+};
+const label: React.CSSProperties = {
+  color: C.muted, fontSize: 11, letterSpacing: "0.14em",
+  textTransform: "uppercase", fontWeight: 700,
+};
 
-function Stat({ label, value }: { label: string; value: number | null }) {
+const PAGES: { route: string; type: string; cache: string; access: string }[] = [
+  ["/", "Marketing", "Static / cached", "Public"],
+  ["/learn", "Learn index", "Static / cached", "Public"],
+  ["/learn/[slug]", "Learn articles", "Static / cached", "Public"],
+  ["/guides", "Guides index", "Static / cached", "Public"],
+  ["/guides/[slug]", "Guide pages", "Static / cached", "Public"],
+  ["/toolbox", "Calculators", "Static / cached", "Public"],
+  ["/calculators", "Calculators", "Static / cached", "Public"],
+  ["/pricing", "Pricing", "Static / cached", "Public"],
+  ["/how-the-scan-works", "Explainer", "Static / cached", "Public"],
+  ["/vault", "Vault index", "Static / cached", "Public"],
+  ["/vault/[term]", "Vault terms", "Static / cached", "Public"],
+  ["/vault/guides/[slug]", "Vault guides", "Static / cached", "Public"],
+  ["/creator", "Creator landing", "Static / cached", "Public"],
+  ["/creator/*", "Creator templates", "Static / cached", "Public"],
+  ["/about · /contact · /privacy · /terms · /cookies", "Legal / info", "Static / cached", "Public"],
+  ["/scan · /quiz · /paywall · /plan · /coach", "Web app flows", "Dynamic", "User"],
+  ["/portal/*", "Creator portal", "Dynamic", "Discord auth"],
+  ["/kv2", "Admin login", "Dynamic, noindex", "Admin only"],
+  ["/admin/*", "Control centre", "Dynamic, never cached", "Admin only"],
+  ["/api/*", "API routes", "Dynamic", "Auth checked"],
+].map(([route, type, cache, access]) => ({ route, type, cache, access }));
+
+const SECTIONS = [
+  ["/admin/users", "Users & Pro", "Directory, Pro grants, admin promotion"],
+  ["/admin/content", "Content", "Funnel media, clips, examples, animations"],
+  ["/admin/portal", "Portal review", "Creator verifications and videos"],
+  ["/admin/forum", "Forum", "Posts, comments, moderation"],
+  ["/admin/settings", "App settings", "Maintenance, announcement, switches"],
+  ["/admin/coupons", "Coupons", "Discount codes"],
+  ["/admin/funnel", "Funnel media", "Classic funnel slots"],
+  ["/admin/android", "Android preview", "Phone preview tooling"],
+] as const;
+
+function fmt(v: number | null | undefined) {
+  return v === null || v === undefined ? "—" : v.toLocaleString("en-US");
+}
+
+function Bars({ data, color }: { data: { date: string; count: number }[]; color: string }) {
+  const max = Math.max(1, ...data.map((d) => d.count));
   return (
-    <Card className="!p-4 text-center">
-      <p className="font-display text-3xl font-extrabold text-bone">
-        {value === null ? "—" : value.toLocaleString("en-US")}
-      </p>
-      <p className="mt-1 text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
-        {label}
-      </p>
-    </Card>
+    <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 110, marginTop: 14 }}>
+      {data.map((d) => (
+        <div key={d.date} title={`${d.date}: ${d.count}`}
+          style={{ flex: 1, minWidth: 3, height: `${Math.max(3, (d.count / max) * 100)}%`,
+            background: `linear-gradient(180deg, ${color}, ${color}55)`, borderRadius: "4px 4px 0 0" }} />
+      ))}
+    </div>
   );
 }
 
-function OverviewHome({ token }: { token: string }) {
-  const [stats, setStats] = useState<Overview | null>(null);
+function Stat({ title, value, color, note }: { title: string; value: string; color: string; note?: string }) {
+  return (
+    <div style={panel}>
+      <div style={{ fontSize: 32, fontWeight: 900, color }}>{value}</div>
+      <div style={{ ...label, marginTop: 4 }}>{title}</div>
+      {note ? <div style={{ color: C.muted, fontSize: 12, marginTop: 6 }}>{note}</div> : null}
+    </div>
+  );
+}
 
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      try {
-        const res = await fetch("/api/admin/overview", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) return;
-        const json = (await res.json()) as Overview;
-        if (live) setStats(json);
-      } catch {
-        // Stats stay "—" — honest over invented.
-      }
-    })();
-    return () => {
-      live = false;
-    };
+function Pill({ children, color = C.mint }: { children: React.ReactNode; color?: string }) {
+  return (
+    <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: 999,
+      background: `${color}22`, color, fontSize: 12, fontWeight: 700 }}>{children}</span>
+  );
+}
+
+function ControlCentre({ token }: { token: string }) {
+  const [tab, setTab] = useState<Tab>("overview");
+  const [data, setData] = useState<Control | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pageQuery, setPageQuery] = useState("");
+  const [engine, setEngine] = useState("ai-gemini-full");
+  const [rollEngine, setRollEngine] = useState("");
+  const [rollPct, setRollPct] = useState(0);
+  const [shadow, setShadow] = useState("");
+  const [autoApproved, setAutoApproved] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/control", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error(`Control API ${res.status}`);
+      const json = (await res.json()) as Control;
+      setData(json);
+      setEngine(json.engineConfig.defaultEngine);
+      setRollEngine(json.engineConfig.rolloutEngine ?? "");
+      setRollPct(json.engineConfig.rolloutPercent);
+      setShadow(json.engineConfig.shadowEngine ?? "");
+      setAutoApproved(json.engineConfig.automatedApproved);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load control data");
+    }
   }, [token]);
 
+  useEffect(() => { void load(); }, [load]);
+
+  const act = async (name: string, body: Record<string, unknown>) => {
+    setBusy(name); setNotice(null);
+    try {
+      const res = await fetch("/api/admin/control", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? `Failed ${res.status}`);
+      setNotice(
+        name === "warm"
+          ? `Warmed ${(json.warmed ?? []).filter((w: { ok: boolean }) => w.ok).length}/${(json.warmed ?? []).length} public pages.`
+          : "Saved. New scans use the switch immediately."
+      );
+      await load();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Action failed");
+    } finally { setBusy(null); }
+  };
+
+  const tabs: [Tab, string][] = [
+    ["overview", "Overview"], ["analytics", "Analytics"], ["users", "Users"],
+    ["pages", "Pages"], ["domains", "Domains"], ["links", "Links"],
+    ["architecture", "Architecture"], ["themes", "Themes"], ["controls", "Controls"],
+  ];
+  const counts = data?.counts ?? {};
+  const engineTotal = useMemo(
+    () => Object.values(data?.engineMix ?? {}).reduce((a, b) => a + b, 0),
+    [data]
+  );
+  const pages = PAGES.filter((p) =>
+    `${p.route} ${p.type} ${p.access}`.toLowerCase().includes(pageQuery.toLowerCase())
+  );
+
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-12 sm:py-16">
-      <Eyebrow>Admin · home</Eyebrow>
-      <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-bone sm:text-4xl">
-        Control room
-      </h1>
-      <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-        Everything you run Mewmax with — no code, no deploys. The
-        numbers below are live counts from the database, refreshed on
-        every visit.
-      </p>
+    <div style={{ background: C.bg, color: C.text, minHeight: "100vh",
+      fontFamily: "Inter, system-ui, sans-serif" }}>
+      <div style={{ maxWidth: 1220, margin: "0 auto", padding: "26px 16px 70px" }}>
+        <div style={{ ...label, color: C.mint }}>MewMax · Admin · Control centre</div>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "end" }}>
+          <div>
+            <h1 style={{ fontSize: 40, margin: "8px 0 4px", letterSpacing: -0.5 }}>Growth command</h1>
+            <p style={{ color: C.muted, margin: 0, maxWidth: 720 }}>
+              Users, scans, engines, domains, pages and links in one place.
+              Real database numbers only. Empty means not connected yet, never invented.
+            </p>
+          </div>
+          <button onClick={() => void load()}
+            style={{ background: C.panel2, color: C.text, border: `1px solid ${C.border}`,
+              borderRadius: 999, padding: "10px 18px", fontWeight: 800, cursor: "pointer" }}>
+            Refresh live data
+          </button>
+        </div>
 
-      <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Total users" value={stats?.totalUsers ?? null} />
-        <Stat label="Pro users" value={stats?.proUsers ?? null} />
-        <Stat label="Total scans" value={stats?.totalScans ?? null} />
-        <Stat label="Signups · 7 days" value={stats?.signups7d ?? null} />
-        <Stat
-          label="Verifications pending"
-          value={stats?.pendingVerifications ?? null}
-        />
-        <Stat
-          label="Videos pending"
-          value={stats?.pendingSubmissions ?? null}
-        />
-        <Stat label="Forum posts" value={stats?.forumPosts ?? null} />
-      </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "22px 0" }}>
+          {tabs.map(([id, title]) => (
+            <button key={id} onClick={() => setTab(id)}
+              style={{ borderRadius: 999, padding: "9px 16px", cursor: "pointer", fontWeight: 800,
+                border: `1px solid ${tab === id ? C.mint : C.border}`,
+                background: tab === id ? C.mint : C.panel,
+                color: tab === id ? "#04110e" : C.text }}>
+              {title}
+            </button>
+          ))}
+        </div>
 
-      <div className="mt-10 grid gap-3 sm:grid-cols-2">
-        {SECTIONS.map((s) => (
-          <Link key={s.href} href={s.href} className="group block">
-            <Card className="lift h-full !p-5">
-              <p className="font-display text-lg font-extrabold text-bone group-hover:text-gold-soft">
-                {s.title} →
+        {error ? <div style={{ ...panel, borderColor: C.rose, color: C.rose }}>{error}</div> : null}
+        {notice ? <div style={{ ...panel, borderColor: C.mint, marginBottom: 14 }}>{notice}</div> : null}
+        {!data && !error ? <div style={panel}>Loading live control data…</div> : null}
+
+        {data && tab === "overview" && (
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 12 }}>
+              <Stat title="Total users" value={fmt(counts.totalUsers)} color={C.mint} note={`+${fmt(counts.signups7d)} in 7 days`} />
+              <Stat title="Pro users" value={fmt(counts.proUsers)} color={C.gold} note={counts.proSharePct != null ? `${counts.proSharePct}% of users` : undefined} />
+              <Stat title="Total scans" value={fmt(counts.totalScans)} color={C.blue} note={`${fmt(counts.scans7d)} in 7 days`} />
+              <Stat title="Scans / user" value={counts.scansPerUser != null ? String(counts.scansPerUser) : "—"} color={C.violet} />
+              <Stat title="Avg score · 30d" value={counts.avgScore30d != null ? String(counts.avgScore30d) : "—"} color={C.rose} note="Stored scans only" />
+              <Stat title="Pending reviews" value={fmt((counts.pendingVerifications ?? 0) + (counts.pendingSubmissions ?? 0))} color={C.green} note="Verifications + videos" />
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 12, marginTop: 12 }}>
+              <div style={panel}>
+                <b>Signups · 30 days</b><Bars data={data.series.signups} color={C.mint} />
+              </div>
+              <div style={panel}>
+                <b>Scans · 30 days</b><Bars data={data.series.scans} color={C.blue} />
+              </div>
+              <div style={panel}>
+                <b>Live engine</b>
+                <p style={{ fontSize: 24, fontWeight: 900, color: C.gold, margin: "10px 0 4px" }}>
+                  {data.engineConfig.defaultEngine}
+                </p>
+                <p style={{ color: C.muted, fontSize: 13 }}>
+                  Config v{data.engineConfig.version}
+                  {data.engineConfig.rolloutEngine
+                    ? ` · ${data.engineConfig.rolloutPercent}% rollout to ${data.engineConfig.rolloutEngine}`
+                    : " · no rollout slice"}
+                  {data.readiness.engineForceEnv ? ` · env force ${data.readiness.engineForceEnv}` : ""}
+                </p>
+                <Pill color={data.readiness.paidKeyConfigured ? C.green : C.gold}>
+                  {data.readiness.paidKeyConfigured ? "Paid key configured" : "Free pool carrying scans"}
+                </Pill>{" "}
+                <Pill color={C.blue}>{data.readiness.geminiPoolKeys} pool keys</Pill>
+              </div>
+            </div>
+            <h2 style={{ margin: "26px 0 12px" }}>Manage</h2>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
+              {SECTIONS.map(([href, title, text]) => (
+                <Link key={href} href={href} style={{ textDecoration: "none" }}>
+                  <div style={{ ...panel, height: "100%" }}>
+                    <b style={{ color: C.text }}>{title} →</b>
+                    <p style={{ color: C.muted, fontSize: 13 }}>{text}</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
+
+        {data && tab === "analytics" && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(310px,1fr))", gap: 12 }}>
+            <div style={panel}><b>Signups · 30 days</b><Bars data={data.series.signups} color={C.mint} /></div>
+            <div style={panel}><b>Scans · 30 days</b><Bars data={data.series.scans} color={C.blue} /></div>
+            <div style={panel}>
+              <b>Engine mix · stored scans, 30 days</b>
+              {engineTotal === 0 ? <p style={{ color: C.muted }}>No scans in window yet.</p> :
+                Object.entries(data.engineMix).sort((a, b) => b[1] - a[1]).map(([id, n]) => (
+                  <div key={id} style={{ marginTop: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+                      <span>{id}</span><b>{n} · {Math.round((n / engineTotal) * 100)}%</b>
+                    </div>
+                    <div style={{ height: 8, background: C.panel2, borderRadius: 99, marginTop: 5 }}>
+                      <div style={{ width: `${(n / engineTotal) * 100}%`, height: "100%",
+                        background: C.violet, borderRadius: 99 }} />
+                    </div>
+                  </div>
+                ))}
+            </div>
+            <div style={panel}>
+              <b>Funnel, crude real counts</b>
+              {[
+                ["Users", counts.totalUsers, C.mint],
+                ["Scans", counts.totalScans, C.blue],
+                ["Pro users", counts.proUsers, C.gold],
+              ].map(([t, v, color]) => (
+                <div key={String(t)} style={{ display: "flex", justifyContent: "space-between",
+                  padding: "12px 0", borderBottom: `1px solid ${C.border}` }}>
+                  <span>{t}</span><b style={{ color: String(color) }}>{fmt(v as number | null)}</b>
+                </div>
+              ))}
+              <p style={{ color: C.muted, fontSize: 12 }}>
+                Event level funnel needs the analytics events table applied. Counts above are database truth, not session tracking.
               </p>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted">
-                {s.text}
+            </div>
+            <div style={panel}>
+              <b>Scan job health</b>
+              {!data.jobs ? <p style={{ color: C.gold }}>{data.jobsSource}. Synchronous scans still run; failure codes live in server logs until then.</p> : (
+                <>
+                  <p style={{ color: C.muted, fontSize: 13 }}>
+                    Last {data.jobs.total} jobs · avg attempts {data.jobs.avgAttempts ?? "—"}
+                  </p>
+                  {Object.entries(data.jobs.byStatus).map(([s, n]) => (
+                    <p key={s}><Pill color={s === "failed" ? C.rose : C.green}>{s}: {n}</Pill></p>
+                  ))}
+                  {Object.entries(data.jobs.failures).map(([s, n]) => (
+                    <p key={s} style={{ color: C.rose, fontSize: 13 }}>{s}: {n}</p>
+                  ))}
+                </>
+              )}
+            </div>
+            <div style={panel}>
+              <b>Community and commerce</b>
+              <p>Forum posts <b style={{ color: C.blue }}>{fmt(counts.forumPosts)}</b></p>
+              <p>Coupons <b style={{ color: C.gold }}>{fmt(counts.coupons)}</b></p>
+              <p>Admins <b style={{ color: C.mint }}>{fmt(counts.adminUsers)}</b></p>
+              <p style={{ color: C.muted, fontSize: 12 }}>Revenue appears here once store billing is wired. No fake money numbers.</p>
+            </div>
+          </div>
+        )}
+
+        {data && tab === "users" && (
+          <div style={panel}>
+            <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+              <b>Newest users</b>
+              <Link href="/admin/users" style={{ color: C.mint, fontWeight: 800 }}>
+                Full directory, Pro grants, admin promotion →
+              </Link>
+            </div>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 12, fontSize: 13 }}>
+                <thead><tr>{["Email", "Joined", "Plan", "Role"].map((h) =>
+                  <th key={h} style={{ textAlign: "left", color: C.muted, padding: 10 }}>{h}</th>)}</tr></thead>
+                <tbody>
+                  {data.recentUsers.map((u) => (
+                    <tr key={u.id} style={{ borderTop: `1px solid ${C.border}` }}>
+                      <td style={{ padding: 10 }}>{u.email ?? "anonymous device"}</td>
+                      <td style={{ padding: 10, color: C.muted }}>{u.created_at.slice(0, 10)}</td>
+                      <td style={{ padding: 10 }}><Pill color={u.is_premium ? C.gold : C.muted}>{u.is_premium ? "Pro" : "Free"}</Pill></td>
+                      <td style={{ padding: 10 }}>{u.is_admin ? <Pill>Admin</Pill> : "User"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {data.recentUsers.length === 0 ? <p style={{ color: C.muted }}>No user rows returned.</p> : null}
+          </div>
+        )}
+
+        {data && tab === "pages" && (
+          <div style={panel}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+              <b>Page inventory</b>
+              <input value={pageQuery} onChange={(e) => setPageQuery(e.target.value)}
+                placeholder="Search pages…"
+                style={{ background: C.panel2, color: C.text, border: `1px solid ${C.border}`,
+                  borderRadius: 999, padding: "9px 14px", minWidth: 220 }} />
+            </div>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 12, fontSize: 13 }}>
+                <thead><tr>{["Route", "Type", "Cache", "Access", ""].map((h, i) =>
+                  <th key={i} style={{ textAlign: "left", color: C.muted, padding: 10 }}>{h}</th>)}</tr></thead>
+                <tbody>
+                  {pages.map((p) => (
+                    <tr key={p.route} style={{ borderTop: `1px solid ${C.border}` }}>
+                      <td style={{ padding: 10, fontFamily: "monospace" }}>{p.route}</td>
+                      <td style={{ padding: 10 }}>{p.type}</td>
+                      <td style={{ padding: 10 }}><Pill color={p.cache.includes("Static") ? C.green : C.gold}>{p.cache}</Pill></td>
+                      <td style={{ padding: 10 }}>{p.access}</td>
+                      <td style={{ padding: 10 }}>
+                        {!p.route.includes("[") && !p.route.includes("*") && !p.route.includes("·") ? (
+                          <a href={p.route} target="_blank" rel="noreferrer" style={{ color: C.mint }}>Open</a>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {data && tab === "domains" && (
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 12 }}>
+              {data.domains.map((d) => (
+                <div key={d.host} style={panel}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                    <b style={{ fontFamily: "monospace" }}>{d.host}</b>
+                    <Pill color={d.state === "live" ? C.green : C.gold}>{d.state}</Pill>
+                  </div>
+                  <p style={{ color: C.muted, fontSize: 13 }}>{d.role}</p>
+                  <p style={{ fontSize: 13 }}>
+                    DNS: {d.dns
+                      ? d.dns.registered === null ? "check failed"
+                        : d.dns.registered ? `registered · ${d.dns.nameservers} nameservers` : "no NS records found"
+                      : "not created yet"}
+                    <br />SSL: {d.ssl}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <div style={{ ...panel, marginTop: 12 }}>
+              <b>Cloudflare readiness</b>
+              <p style={{ color: C.muted }}>
+                {data.readiness.cloudflareConfigured
+                  ? "Cloudflare API token is configured on the server."
+                  : "No Cloudflare API token connected. DNS control stays manual until you add a custom domain and token. Nothing here fakes DNS edits."}
               </p>
-            </Card>
-          </Link>
-        ))}
+              <p style={{ color: C.muted, fontSize: 13 }}>
+                Path: buy/connect domain → DNS in Cloudflare → ad subdomain in Vercel → set ADMIN_HOSTS → main host /kv2 404s → Access in front of ad host → R2 photo upload → Queue scan jobs.
+                {data.readiness.adminHostEnforced
+                  ? ` Enforced now for: ${data.readiness.adminHosts.join(", ") || "ad.* hosts"}.`
+                  : " Transition state: main host /kv2 still works until the ad subdomain exists, so you are never locked out."}
+              </p>
+            </div>
+          </>
+        )}
+
+        {data && tab === "links" && (
+          <div style={panel}>
+            <b>Key links · live health checked {new Date(data.generatedAt).toLocaleTimeString()}</b>
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 12, fontSize: 13 }}>
+                <thead><tr>{["Link", "Group", "Status", "Time", "Actions"].map((h) =>
+                  <th key={h} style={{ textAlign: "left", color: C.muted, padding: 10 }}>{h}</th>)}</tr></thead>
+                <tbody>
+                  {data.links.map((l) => (
+                    <tr key={l.url} style={{ borderTop: `1px solid ${C.border}` }}>
+                      <td style={{ padding: 10 }}><b>{l.label}</b><br />
+                        <span style={{ color: C.muted, fontFamily: "monospace", fontSize: 11 }}>{l.url}</span></td>
+                      <td style={{ padding: 10 }}>{l.group}</td>
+                      <td style={{ padding: 10 }}><Pill color={l.ok ? C.green : C.rose}>{l.status ?? "down"}</Pill></td>
+                      <td style={{ padding: 10 }}>{l.ms} ms</td>
+                      <td style={{ padding: 10, whiteSpace: "nowrap" }}>
+                        <a href={l.url} target="_blank" rel="noreferrer" style={{ color: C.mint, marginRight: 12 }}>Open</a>
+                        <button onClick={() => { void navigator.clipboard?.writeText(l.url); setNotice(`Copied ${l.url}`); }}
+                          style={{ background: "none", border: 0, color: C.blue, cursor: "pointer", fontWeight: 800, padding: 0 }}>
+                          Copy
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {data && tab === "architecture" && (
+          <>
+            <div style={panel}>
+              <b>Live architecture</b>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "stretch", marginTop: 16 }}>
+                {[
+                  ["Phone app", "Expo · camera · geometry", C.mint],
+                  ["Vercel", "Website · admin · scan API", C.blue],
+                  ["Engine switch", data.engineConfig.defaultEngine, C.gold],
+                  ["AI provider", data.readiness.paidKeyConfigured ? "Paid primary" : `Gemini free pool · ${data.readiness.geminiPoolKeys} keys`, C.violet],
+                  ["Supabase", "Auth · users · scans · settings", C.green],
+                  ["Cloudflare", data.readiness.cloudflareConfigured ? "Token connected" : "Phase 2 · R2 · Queue · Access", C.rose],
+                ].map(([title, sub, color], i, arr) => (
+                  <div key={title} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <div style={{ border: `1px solid ${color}`, borderRadius: 14, padding: 14, background: C.panel2, minWidth: 150 }}>
+                      <b style={{ color }}>{title}</b>
+                      <div style={{ color: C.muted, fontSize: 12, marginTop: 4 }}>{sub}</div>
+                    </div>
+                    {i < arr.length - 1 ? <span style={{ color: C.mint, fontWeight: 900 }}>→</span> : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 12, marginTop: 12 }}>
+              {[
+                ["Scoring engines", "Hybrid · Full automated · Full AI Gemini · Full AI paid. One switch, instant rollback, provenance on every scan.", C.gold],
+                ["Reliability", "Max 2 provider attempts, structured output, request id, durable job mode, distinct error codes.", C.mint],
+                ["Security", "/kv2 login, is_admin gate, server re-checks every admin API. Cloudflare Access after custom domain.", C.rose],
+                ["Speed", "Public pages static and cached. Admin, portal and API dynamic and never cached.", C.blue],
+              ].map(([title, text, color]) => (
+                <div key={title} style={panel}>
+                  <b style={{ color }}>{title}</b>
+                  <p style={{ color: C.muted, fontSize: 13 }}>{text}</p>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {data && tab === "themes" && (
+          <>
+            <div style={{ ...panel, marginBottom: 12 }}>
+              <b>Website themes</b>
+              <p style={{ color: C.muted, fontSize: 13 }}>
+                Shopify-style presets. Pick one, public website re-skins within about 30 seconds.
+                Baked pages stay baked, colours and fonts swap through CSS variables.
+                Admin keeps its own design. Current: <b style={{ color: C.gold }}>{data.theme.active.preset}</b> · v{data.theme.active.version}
+              </p>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(270px,1fr))", gap: 12 }}>
+              {data.theme.presets.map((t) => {
+                const active = data.theme.active.preset === t.id;
+                return (
+                  <div key={t.id} style={{ ...panel, borderColor: active ? C.mint : C.border }}>
+                    <div style={{ display: "flex", height: 74, borderRadius: 12, overflow: "hidden", marginBottom: 14 }}>
+                      {t.swatches.map((c, i) => (
+                        <div key={i} style={{ flex: 1, background: c }} />
+                      ))}
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                      <b>{t.name}</b>
+                      {active ? <Pill>Live now</Pill> : null}
+                    </div>
+                    <p style={{ color: C.muted, fontSize: 13 }}>{t.mood}</p>
+                    <button disabled={busy !== null || active}
+                      onClick={() => void act("theme", { action: "setTheme", preset: t.id })}
+                      style={{ background: active ? C.panel2 : C.mint,
+                        color: active ? C.muted : "#04110e", border: 0, borderRadius: 999,
+                        padding: "10px 16px", fontWeight: 900,
+                        cursor: active ? "default" : "pointer" }}>
+                      {active ? "Active theme" : busy === "theme" ? "Applying…" : "Apply theme"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <p style={{ color: C.muted, fontSize: 12, marginTop: 14 }}>
+              Rollback is one tap: apply Warm Mint, the original look. Future themes arrive as new preset cards here.
+            </p>
+          </>
+        )}
+
+        {data && tab === "controls" && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))", gap: 12 }}>
+            <div style={panel}>
+              <b>Scoring engine switch</b>
+              <p style={{ color: C.muted, fontSize: 13 }}>
+                Applies to new scans immediately. No app update. Automated stays capped at 5% rollout until you approve it.
+              </p>
+              {([
+                { title: "Default engine", value: engine, setter: setEngine },
+                { title: "Rollout engine", value: rollEngine, setter: setRollEngine },
+                { title: "Shadow engine (logged only)", value: shadow, setter: setShadow },
+              ] as { title: string; value: string; setter: (v: string) => void }[])
+                .map(({ title, value, setter }) => (
+                <label key={title} style={{ display: "block", marginTop: 14 }}>
+                  <span style={label}>{title}</span>
+                  <select value={value}
+                    onChange={(e) => setter(e.target.value)}
+                    style={{ display: "block", width: "100%", marginTop: 6, background: C.panel2,
+                      color: C.text, border: `1px solid ${C.border}`, borderRadius: 10, padding: 11 }}>
+                    {title !== "Default engine" ? <option value="">None</option> : null}
+                    <option value="ai-gemini-full">Full AI · Gemini</option>
+                    <option value="ai-paid-provider">Full AI · paid provider</option>
+                    <option value="hybrid-v6">Hybrid · automated + AI</option>
+                    <option value="automated-v1">Full automated · guarded</option>
+                  </select>
+                </label>
+              ))}
+              <label style={{ display: "block", marginTop: 14 }}>
+                <span style={label}>Rollout percent · {rollPct}%</span>
+                <input type="range" min={0} max={100} value={rollPct}
+                  onChange={(e) => setRollPct(Number(e.target.value))}
+                  style={{ width: "100%", marginTop: 8 }} />
+              </label>
+              <label style={{ display: "flex", gap: 8, marginTop: 12, fontSize: 13 }}>
+                <input type="checkbox" checked={autoApproved}
+                  onChange={(e) => setAutoApproved(e.target.checked)} />
+                Automated approved after held-out evaluation
+              </label>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
+                <button disabled={busy !== null}
+                  onClick={() => void act("engine", { action: "setEngine", defaultEngine: engine,
+                    rolloutEngine: rollEngine || null, rolloutPercent: rollPct,
+                    shadowEngine: shadow || null, automatedApproved: autoApproved })}
+                  style={{ background: C.mint, color: "#04110e", border: 0, borderRadius: 999,
+                    padding: "11px 18px", fontWeight: 900, cursor: "pointer" }}>
+                  {busy === "engine" ? "Saving…" : "Save switch"}
+                </button>
+                <button disabled={busy !== null}
+                  onClick={() => void act("rollback", { action: "rollbackHybrid" })}
+                  style={{ background: C.panel2, color: C.gold, border: `1px solid ${C.gold}`,
+                    borderRadius: 999, padding: "11px 18px", fontWeight: 900, cursor: "pointer" }}>
+                  Rollback to hybrid
+                </button>
+              </div>
+            </div>
+            <div style={panel}>
+              <b>Website speed</b>
+              <p style={{ color: C.muted, fontSize: 13 }}>
+                Revalidate and warm key public pages so the next visitor hits baked cache. Admin pages are never warmed or cached.
+              </p>
+              <button disabled={busy !== null}
+                onClick={() => void act("warm", { action: "warmPages" })}
+                style={{ background: C.blue, color: "#04101f", border: 0, borderRadius: 999,
+                  padding: "11px 18px", fontWeight: 900, cursor: "pointer" }}>
+                {busy === "warm" ? "Warming…" : "Warm public pages"}
+              </button>
+              <hr style={{ borderColor: C.border, margin: "22px 0" }} />
+              <b>App switches</b>
+              <p style={{ color: C.muted, fontSize: 13 }}>
+                Maintenance, announcement, feature switches and trial length live in App settings, already wired to the app.
+              </p>
+              <Link href="/admin/settings" style={{ color: C.mint, fontWeight: 900 }}>
+                Open app settings →
+              </Link>
+              <hr style={{ borderColor: C.border, margin: "22px 0" }} />
+              <b>Readiness</b>
+              <p style={{ fontSize: 13 }}>
+                Paid key: <Pill color={data.readiness.paidKeyConfigured ? C.green : C.gold}>
+                  {data.readiness.paidKeyConfigured ? "configured" : "not yet"}</Pill><br /><br />
+                Supabase service: <Pill color={data.readiness.supabaseService ? C.green : C.rose}>
+                  {data.readiness.supabaseService ? "connected" : "missing"}</Pill><br /><br />
+                Cloudflare: <Pill color={data.readiness.cloudflareConfigured ? C.green : C.gold}>
+                  {data.readiness.cloudflareConfigured ? "token connected" : "phase 2"}</Pill>
+              </p>
+            </div>
+          </div>
+        )}
+
+        <p style={{ color: C.muted, fontSize: 12, marginTop: 26 }}>
+          {data ? `Live data generated ${new Date(data.generatedAt).toLocaleString()}. ` : ""}
+          Admin gate unchanged: non-admins see 404 here and on every admin API.
+        </p>
       </div>
     </div>
   );
 }
 
 export default function AdminHomePage() {
-  return <AdminGate>{(token) => <OverviewHome token={token} />}</AdminGate>;
+  return <AdminGate>{(token) => <ControlCentre token={token} />}</AdminGate>;
 }

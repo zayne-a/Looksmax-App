@@ -21,6 +21,8 @@
   --shadow-glow-sm: none;
   --shadow-glow: none;
   --shadow-card: 0 18px 50px -24px rgba(0, 0, 0, 0.8);
+  --theme-radius: 24px;
+  --theme-density: 1;
 }
 
 html {
@@ -83,7 +85,8 @@ body.in-shell .gold-text { color: var(--color-gold); }
 
 /* Premium card: hairline mint border, top-light gradient, deep shadow */
 .card-premium {
-  border: 1px solid rgba(116, 184, 155, 0.14);
+  border-radius: var(--theme-radius);
+  border: 1px solid color-mix(in srgb, var(--color-gold) 16%, transparent);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0) 42%),
     var(--color-ink-2);
