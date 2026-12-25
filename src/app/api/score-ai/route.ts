@@ -138,6 +138,7 @@ import { parseKeyPool } from "../../../lib/gemini-hedge";
 import {
   buildAttemptPlan,
   MAX_FRONT_PHOTO_CHARS,
+  MAX_SIDE_PHOTO_CHARS,
   payloadTooLarge,
   providerErrorCode,
   sanitiseScanRequestId,
@@ -145,6 +146,12 @@ import {
   type ScanErrorCode,
 } from "../../../lib/score-reliability";
 import { calibrateLiteEntries } from "../../../lib/score-calibration";
+import {
+  cloudflareReadiness,
+  deleteR2Object,
+  fetchR2ObjectBase64,
+  isValidScanKey,
+} from "../../../lib/cloudflare-edge";
 import { getExecutor } from "../../../lib/scoring-executors";
 import {
   decideEngine, executedEngine, isFullAiEngine, keyTierOf,
@@ -1441,6 +1448,34 @@ async function finishScanJob(
   }
 }
 
+/** Read-only job peek for the R2 path: a completed/running job
+ *  must replay/202 BEFORE fetching objects, because the original
+ *  request deletes them after scoring. Never claims. */
+async function peekScanJob(
+  userId: string, scanRequestId: string
+): Promise<JobClaim> {
+  const admin = serviceClient();
+  if (!admin) return { kind: "unavailable" };
+  try {
+    const { data, error } = await withTimeout(
+      admin.from("scan_jobs").select("status, result, updated_at")
+        .eq("user_id", userId).eq("scan_request_id", scanRequestId).maybeSingle(),
+      3_000
+    );
+    if (error || !data) return { kind: "unavailable" };
+    if (data.status === "completed" && data.result) {
+      return { kind: "completed", body: data.result as Record<string, unknown> };
+    }
+    if (data.status === "running") {
+      const ageMs = Date.now() - new Date(data.updated_at as string).getTime();
+      if (ageMs < 100_000) return { kind: "running" };
+    }
+    return { kind: "unavailable" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
 /** Poll a durable scan job by scan_request_id. */
 export async function GET(req: NextRequest) {
   const scanRequestId = sanitiseScanRequestId(req.nextUrl.searchParams.get("scanRequestId"));
@@ -1503,13 +1538,15 @@ async function loadEngineConfig(): Promise<EngineConfig> {
 
 export async function POST(req: NextRequest) {
   const startedAt = Date.now();
-  const scanRequestId =
-    sanitiseScanRequestId(req.headers.get("x-scan-request-id")) ??
+  const headerScanId = sanitiseScanRequestId(req.headers.get("x-scan-request-id"));
+  let scanRequestId =
+    headerScanId ??
     `srv-${startedAt.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  let transport: "r2" | "base64" = "base64";
   const fail = (status: number, code: ScanErrorCode, detail: string) => {
-    logScan({ scanRequestId, stage: "rejected", code, status, latencyMs: Date.now() - startedAt });
+    logScan({ scanRequestId, stage: "rejected", code, status, transport, latencyMs: Date.now() - startedAt });
     return NextResponse.json(
-      { ok: false, error: code, code, detail, scanRequestId },
+      { ok: false, error: code, code, detail, scanRequestId, transport },
       { status }
     );
   };
@@ -1530,31 +1567,42 @@ export async function POST(req: NextRequest) {
   }
   const bodyMs = Date.now() - bodyStart;
   const b = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
-  const photo = b.photo;
-  if (typeof photo !== "string" || photo.length === 0) {
-    return fail(400, "bad_request", "photo (base64) is required");
+  // R2 transport: keys + scanRequestId instead of base64 photos.
+  // Body id accepted when the header is absent (native sends both).
+  if (!headerScanId) {
+    scanRequestId =
+      sanitiseScanRequestId(b.scanRequestId) ??
+      sanitiseScanRequestId(b.scan_request_id) ??
+      scanRequestId;
   }
-  const mimeType =
-    typeof b.mimeType === "string" &&
-    ["image/jpeg", "image/png", "image/webp"].includes(b.mimeType)
-      ? b.mimeType : "image/jpeg";
-  let sidePhoto: { base64: string; mimeType: string } | null = null;
-  if (typeof b.sidePhoto === "string" && b.sidePhoto.length > 0) {
-    const sideMime =
-      typeof b.sideMimeType === "string" &&
-      ["image/jpeg", "image/png", "image/webp"].includes(b.sideMimeType)
-        ? b.sideMimeType : "image/jpeg";
-    sidePhoto = { base64: b.sidePhoto, mimeType: sideMime };
+  const frontKey = typeof b.frontKey === "string" && b.frontKey.length > 0 ? b.frontKey : null;
+  const sideKey = typeof b.sideKey === "string" && b.sideKey.length > 0 ? b.sideKey : null;
+  transport = frontKey ? "r2" : "base64";
+  const r2Keys: string[] = [];
+  if (frontKey) {
+    if (!isValidScanKey(frontKey, ent.userId, scanRequestId)) {
+      return fail(400, "bad_request", "frontKey does not belong to this user and scan request");
+    }
+    r2Keys.push(frontKey);
+    if (sideKey) {
+      if (!isValidScanKey(sideKey, ent.userId, scanRequestId)) {
+        return fail(400, "bad_request", "sideKey does not belong to this user and scan request");
+      }
+      r2Keys.push(sideKey);
+    }
   }
-  // Payload budget: front alone oversize is a clear 413. A side
-  // photo that busts the total is dropped (front still scores)
-  // rather than failing the whole scan at the platform wall.
-  if (photo.length > MAX_FRONT_PHOTO_CHARS) {
-    return fail(413, "payload_too_large", "front photo too large; resize and retry");
-  }
-  if (sidePhoto && payloadTooLarge(photo.length, sidePhoto.base64.length)) {
-    logScan({ scanRequestId, stage: "side_dropped", frontChars: photo.length, sideChars: sidePhoto.base64.length });
-    sidePhoto = null;
+  // Delete uploaded objects once they are no longer needed.
+  // Best-effort, parallel, bounded; never blocks a score long.
+  const cleanupR2 = async () => {
+    if (r2Keys.length === 0) return;
+    const results = await Promise.all(
+      r2Keys.map((k) => deleteR2Object(k, { timeoutMs: 2_500 }))
+    );
+    logScan({ scanRequestId, stage: "r2_cleanup", transport, deleted: results.filter(Boolean).length, of: r2Keys.length });
+  };
+  const base64Photo = typeof b.photo === "string" && b.photo.length > 0 ? b.photo : null;
+  if (!frontKey && !base64Photo) {
+    return fail(400, "bad_request", "photo (base64) or frontKey (R2) is required");
   }
   const geometry = sanitiseGeometry(
     typeof b.geometry === "object" && b.geometry !== null
@@ -1591,9 +1639,10 @@ export async function POST(req: NextRequest) {
     configVersion: engineDecision.configVersion,
     keyTier: keyTierOf(process.env),
   };
-  logScan({ scanRequestId, stage: "engine_decision", ...engineProvenance });
-  // Idempotent replay: same request id or same photo identity
-  // from this user returns the stored success, zero provider spend.
+  logScan({ scanRequestId, stage: "engine_decision", transport, ...engineProvenance });
+  // Idempotent replay BEFORE any R2 fetch: the original request
+  // deletes its objects after scoring, so a retry carrying the
+  // same keys must replay, never fetch a deleted object.
   const idemKeys = [
     `${ent.userId}:req:${scanRequestId}:${engineDecision.engine}`,
     ...(photoHash ? [`${ent.userId}:photo:${photoHash}:${includeRegions ? "pro" : "free"}:${engineDecision.engine}`] : []),
@@ -1601,15 +1650,97 @@ export async function POST(req: NextRequest) {
   for (const key of idemKeys) {
     const replay = idempotencyGet(key);
     if (replay) {
-      logScan({ scanRequestId, stage: "idempotent_replay", latencyMs: Date.now() - startedAt });
-      return NextResponse.json({ ...replay, scanRequestId, idempotentReplay: true });
+      logScan({ scanRequestId, stage: "idempotent_replay", transport, latencyMs: Date.now() - startedAt });
+      if (r2Keys.length > 0) after(cleanupR2);
+      return NextResponse.json({ ...replay, scanRequestId, transport, idempotentReplay: true });
     }
+  }
+  // Job peek before fetch for the same reason (completed replay
+  // or fresh running job answers without touching R2).
+  if (b.mode === "job" && frontKey) {
+    const peek = await peekScanJob(ent.userId, scanRequestId);
+    if (peek.kind === "completed") {
+      after(cleanupR2);
+      return NextResponse.json({ ...peek.body, scanRequestId, transport, idempotentReplay: true });
+    }
+    if (peek.kind === "running") {
+      return NextResponse.json({ ok: false, status: "running", scanRequestId, transport }, { status: 202 });
+    }
+  }
+
+  // Resolve photos: R2 fetch (same caps as base64) or base64 body.
+  let photo: string;
+  let mimeType =
+    typeof b.mimeType === "string" &&
+    ["image/jpeg", "image/png", "image/webp"].includes(b.mimeType)
+      ? b.mimeType : "image/jpeg";
+  let sidePhoto: { base64: string; mimeType: string } | null = null;
+  if (frontKey) {
+    if (!cloudflareReadiness().r2) {
+      return fail(503, "r2_unavailable", "R2 scan upload not configured; use base64");
+    }
+    const fetchStart = Date.now();
+    const front = await fetchR2ObjectBase64(frontKey, {
+      maxBytes: Math.floor((MAX_FRONT_PHOTO_CHARS * 3) / 4), timeoutMs: 10_000,
+    });
+    if (!front.ok) {
+      logScan({ scanRequestId, stage: "r2_fetch_failed", transport, code: front.code, status: front.status, latencyMs: Date.now() - fetchStart });
+      if (front.code === "payload_too_large") {
+        after(cleanupR2);
+        return fail(413, "payload_too_large", "front photo too large; resize and retry");
+      }
+      // Objects kept on fetch failure: a retry may still fetch.
+      return fail(503, front.code === "r2_unavailable" ? "r2_unavailable" : "r2_fetch_failed",
+        "could not fetch front photo from R2; retry or use base64");
+    }
+    photo = front.base64;
+    if (front.contentType && ["image/jpeg", "image/png", "image/webp"].includes(front.contentType)) {
+      mimeType = front.contentType;
+    }
+    logScan({ scanRequestId, stage: "r2_fetch", transport, frontBytes: front.bytes, latencyMs: Date.now() - fetchStart });
+    if (sideKey) {
+      const side = await fetchR2ObjectBase64(sideKey, {
+        maxBytes: Math.floor((MAX_SIDE_PHOTO_CHARS * 3) / 4), timeoutMs: 10_000,
+      });
+      if (side.ok) {
+        const sideMime =
+          side.contentType && ["image/jpeg", "image/png", "image/webp"].includes(side.contentType)
+            ? side.contentType
+            : typeof b.sideMimeType === "string" &&
+                ["image/jpeg", "image/png", "image/webp"].includes(b.sideMimeType)
+              ? b.sideMimeType : "image/jpeg";
+        sidePhoto = { base64: side.base64, mimeType: sideMime };
+      } else {
+        // Side is optional: front still scores, drop is logged.
+        logScan({ scanRequestId, stage: "r2_side_dropped", transport, code: side.code, status: side.status });
+      }
+    }
+  } else {
+    photo = base64Photo!;
+    if (typeof b.sidePhoto === "string" && b.sidePhoto.length > 0) {
+      const sideMime =
+        typeof b.sideMimeType === "string" &&
+        ["image/jpeg", "image/png", "image/webp"].includes(b.sideMimeType)
+          ? b.sideMimeType : "image/jpeg";
+      sidePhoto = { base64: b.sidePhoto, mimeType: sideMime };
+    }
+  }
+  // Payload budget: front alone oversize is a clear 413. A side
+  // photo that busts the total is dropped (front still scores)
+  // rather than failing the whole scan at the platform wall.
+  if (photo.length > MAX_FRONT_PHOTO_CHARS) {
+    if (r2Keys.length > 0) after(cleanupR2);
+    return fail(413, "payload_too_large", "front photo too large; resize and retry");
+  }
+  if (sidePhoto && payloadTooLarge(photo.length, sidePhoto.base64.length)) {
+    logScan({ scanRequestId, stage: "side_dropped", transport, frontChars: photo.length, sideChars: sidePhoto.base64.length });
+    sidePhoto = null;
   }
 
   const executeArgs: ExecuteArgs = {
     startedAt, scanRequestId, photo, mimeType, sidePhoto, geometry,
     includeRegions, isPro, authMs: ent.authMs, bodyMs, idemKeys, engineProvenance,
-    engineRequested: engineDecision.engine, paidKeyConfigured,
+    engineRequested: engineDecision.engine, paidKeyConfigured, transport,
   };
   // Durable job mode (2026-12-25): claim a scan_jobs row, run in
   // after(), answer 202. Phone polls GET by scan_request_id, so a
@@ -1619,23 +1750,26 @@ export async function POST(req: NextRequest) {
   if (b.mode === "job") {
     const claim = await claimScanJob(ent.userId, scanRequestId, photoHash);
     if (claim.kind === "completed") {
-      return NextResponse.json({ ...claim.body, scanRequestId, idempotentReplay: true });
+      if (r2Keys.length > 0) after(cleanupR2);
+      return NextResponse.json({ ...claim.body, scanRequestId, transport, idempotentReplay: true });
     }
     if (claim.kind === "running") {
-      return NextResponse.json({ ok: false, status: "running", scanRequestId }, { status: 202 });
+      return NextResponse.json({ ok: false, status: "running", scanRequestId, transport }, { status: 202 });
     }
     if (claim.kind === "claimed") {
       after(async () => {
         const result = await executeScoring(executeArgs);
         await finishScanJob(ent.userId, scanRequestId, result);
+        await cleanupR2();
       });
-      logScan({ scanRequestId, stage: "job_claimed", latencyMs: Date.now() - startedAt });
-      return NextResponse.json({ ok: false, status: "running", scanRequestId }, { status: 202 });
+      logScan({ scanRequestId, stage: "job_claimed", transport, latencyMs: Date.now() - startedAt });
+      return NextResponse.json({ ok: false, status: "running", scanRequestId, transport }, { status: 202 });
     }
-    logScan({ scanRequestId, stage: "job_unavailable_sync_fallback" });
+    logScan({ scanRequestId, stage: "job_unavailable_sync_fallback", transport });
   }
   const result = await executeScoring(executeArgs);
-  return NextResponse.json(result.body, { status: result.status });
+  await cleanupR2();
+  return NextResponse.json({ ...result.body, transport }, { status: result.status });
 }
 
 interface ExecuteArgs {
@@ -1653,6 +1787,7 @@ interface ExecuteArgs {
   engineProvenance: Record<string, unknown>;
   engineRequested: EngineId;
   paidKeyConfigured: boolean;
+  transport: "r2" | "base64";
 }
 
 /** Provider execution: at most two attempts, primary then a
@@ -1692,7 +1827,7 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
       ),
       { blendedPsl: out.finalPsl, hybrid: null }, null, null,
       null, sidePhoto !== null, Date.now() - startedAt,
-      { scanRequestId, attempts: 0, finishReason: null, usage: { input: null, output: null, thinking: null }, engine: engineFinal },
+      { scanRequestId, attempts: 0, finishReason: null, usage: { input: null, output: null, thinking: null }, engine: engineFinal, transport: args.transport },
       {
         rawOverall: typeof out.record.rawOverall === "number" ? out.record.rawOverall : null,
         calibratedOverall: out.finalPsl,
@@ -1701,11 +1836,11 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
       }
     );
     for (const key of idemKeys) idempotencySet(key, responseBody);
-    logScan({ scanRequestId, stage: "success", model: "automated-v1", attempts: 0, latencyMs: Date.now() - startedAt });
+    logScan({ scanRequestId, stage: "success", transport: args.transport, model: "automated-v1", attempts: 0, latencyMs: Date.now() - startedAt });
     return { status: 200, body: responseBody };
   }
   const keys = getApiKeys();
-  if (keys.length === 0) return { status: 503, body: { ok: false, error: "no_keys", code: "no_keys", detail: "no gemini keys configured", scanRequestId } };
+  if (keys.length === 0) return { status: 503, body: { ok: false, error: "no_keys", code: "no_keys", detail: "no gemini keys configured", scanRequestId, transport: args.transport } };
 
   const gender =
     typeof geometry?.gender === "string" &&
@@ -1732,7 +1867,7 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
     startedAt + FUNCTION_BUDGET_MS
   );
   logScan({
-    scanRequestId, stage: "start", authMs: ent.authMs, bodyMs,
+    scanRequestId, stage: "start", transport: args.transport, authMs: ent.authMs, bodyMs,
     frontChars: photo.length, sideChars: sidePhoto?.base64.length ?? 0,
     includeRegions, isPro, plan: plan.map((a) => a.model),
   });
@@ -1795,7 +1930,7 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
           { blendedPsl: finalPsl, hybrid: null }, null, null,
           calibratedAttempt.rawMean, sidePhoto !== null,
           Date.now() - startedAt,
-          { scanRequestId, attempts: i + 1, finishReason: attempt.finishReason, usage: attempt.usage, engine: engineFinal },
+          { scanRequestId, attempts: i + 1, finishReason: attempt.finishReason, usage: attempt.usage, engine: engineFinal, transport: args.transport },
           {
             rawOverall,
             calibratedOverall: finalPsl,
@@ -1814,11 +1949,11 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
           aPartOf(calibratedAttempt.criteria, calibratedAttempt.regions),
           calibratedAttempt.rawMean, sidePhoto !== null,
           Date.now() - startedAt,
-          { scanRequestId, attempts: i + 1, finishReason: attempt.finishReason, usage: attempt.usage, engine: engineFinal }
+          { scanRequestId, attempts: i + 1, finishReason: attempt.finishReason, usage: attempt.usage, engine: engineFinal, transport: args.transport }
         );
       }
       for (const key of idemKeys) idempotencySet(key, responseBody);
-      logScan({ scanRequestId, stage: "success", model: attempt.model, attempts: i + 1, latencyMs: Date.now() - startedAt });
+      logScan({ scanRequestId, stage: "success", transport: args.transport, model: attempt.model, attempts: i + 1, latencyMs: Date.now() - startedAt });
       return { status: 200, body: responseBody };
     }
     failures.push({ model: step.model, code: attempt.code, error: attempt.error, latencyMs: attempt.latencyMs, finishReason: attempt.finishReason });
@@ -1827,7 +1962,7 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
   }
 
   const last = failures.at(-1);
-  logScan({ scanRequestId, stage: "failed", failures, latencyMs: Date.now() - startedAt });
+  logScan({ scanRequestId, stage: "failed", transport: args.transport, failures, latencyMs: Date.now() - startedAt });
   return {
     status: 503,
     body: {
@@ -1836,6 +1971,7 @@ async function executeScoring(args: ExecuteArgs): Promise<{ status: number; body
       code: last?.code ?? "deadline",
       detail: last ? `${last.code}: ${last.error}` : "deadline reached",
       scanRequestId,
+      transport: args.transport,
       attempts: failures.length,
     },
   };
@@ -1858,6 +1994,7 @@ function successBody(
     finishReason: string | null;
     usage: { input: number | null; output: number | null; thinking: number | null };
     engine: Record<string, unknown>;
+    transport?: "r2" | "base64";
   },
   fullAi?: {
     rawOverall: number | null;
@@ -1894,6 +2031,7 @@ function successBody(
     rawMean,
     recenterShift: RECENTER_SHIFT,
     latencyMs,
+    transport: meta.transport ?? "base64",
     scanRequestId: meta.scanRequestId,
     attempts: meta.attempts,
     finishReason: meta.finishReason,
