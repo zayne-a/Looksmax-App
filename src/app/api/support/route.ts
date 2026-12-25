@@ -846,7 +846,7 @@ type Admin = NonNullable<ReturnType<typeof serviceClient>>;
  * Compact CONTEXT block from the user's REAL rows (service role):
  * the shared REAL PROGRESS RECORD (lib/coach-progress) — PSL /8
  * only, latest scan dated and compared with the previous scan,
- * today's exact ticked and unticked tasks, water and meal
+ * today's ticked and unticked tasks (exact only from the phone snapshot; stored ticks are partial and carry no total), water and meal
  * tracking — plus the active plan headline. The phone's bounded
  * realtime snapshot wins for today when present. No overall or
  * criteria score out of 100 ever reaches the Coach.

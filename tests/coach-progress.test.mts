@@ -3,6 +3,8 @@ import {
   buildCoachProgressRecord,
   parseCoachSnapshot,
   COACH_PROGRESS_RULES,
+  parsePersistedRoutineSnapshot,
+  routineSnapshotKey,
 } from "../src/lib/coach-progress.ts";
 
 const scan = (date: string, psl: number, potential: number) => ({
@@ -93,19 +95,173 @@ const single = buildCoachProgressRecord({
   fallbackDate: "2026-12-25",
 });
 assert.ok(single.includes("No older scan on file"), single);
-assert.ok(single.includes("1/2 ticked"), single);
-assert.ok(single.includes("Not ticked yet: Neck training"), single);
+assert.ok(single.includes("PARTIAL stored tick log only"), single);
+assert.ok(!single.includes("1/2 ticked"), single);
+assert.ok(single.includes("Recorded ticked: SPF"), single);
+assert.ok(single.includes("Recorded unticked: Neck training"), single);
 assert.ok(!single.includes("/100"), single);
+
+
+// Regression (Zayne, 2026-12-25): stored habits held only two
+// touched keys, Coach claimed "2 unticked" against a real 0/20
+// Routine. Partial keys must never become a total.
+const partial = buildCoachProgressRecord({
+  scans: [scan("2026-12-25", 2.6, 5.6)],
+  logs: [
+    {
+      day: "2026-12-25",
+      habits: {
+        "skin:SPF 50 every morning": false,
+        "skin:A gentle cleanser before the serum, morning and night": false,
+      },
+      water_ml: 0,
+      answers: {},
+    },
+  ],
+  snapshot: null,
+  fallbackDate: "2026-12-25",
+});
+assert.ok(partial.includes("PARTIAL stored tick log only"), partial);
+assert.ok(partial.includes("Recorded unticked: SPF 50 every morning"), partial);
+assert.ok(partial.includes("gentle cleanser"), partial);
+assert.ok(!partial.includes("0/2"), partial);
+assert.ok(!/only 2/i.test(partial), partial);
+assert.ok(!/2 unticked/i.test(partial), partial);
+assert.ok(partial.includes("full live list is in Routine"), partial);
+assert.ok(COACH_PROGRESS_RULES.includes("PARTIAL stored tick log has no total"));
+
+// Snapshot path stays exact: 20 real tasks, 0 ticked, all named.
+const twenty = parseCoachSnapshot({
+  date: "2026-12-25",
+  timezone: "Asia/Kolkata",
+  tasks: Array.from({ length: 20 }, (_, i) => ({
+    title: `Task ${i + 1}`,
+    section: "Skin",
+    time: "7:00 AM",
+    done: false,
+  })),
+});
+assert.ok(twenty);
+const exact = buildCoachProgressRecord({
+  scans: [scan("2026-12-25", 2.6, 5.6)],
+  logs: [],
+  snapshot: twenty,
+  fallbackDate: "2026-12-25",
+});
+assert.ok(exact.includes("0/20 ticked"), exact);
+for (let i = 1; i <= 20; i++) assert.ok(exact.includes(`Task ${i}`), exact);
 
 // Snapshot validation caps and rejects garbage.
 assert.equal(parseCoachSnapshot(null), null);
 assert.equal(parseCoachSnapshot({ date: "25-12-2026" }), null);
 const capped = parseCoachSnapshot({
   date: "2026-12-25",
-  tasks: Array.from({ length: 60 }, (_, i) => ({ title: `Task ${i}`, done: i % 2 === 0 })),
+  tasks: Array.from({ length: 100 }, (_, i) => ({ title: `Task ${i}`, done: i % 2 === 0 })),
   waterMl: 999999,
 });
-assert.equal(capped?.tasks.length, 40);
+assert.equal(capped?.tasks.length, 80);
 assert.equal(capped?.waterMl, 10000);
+
+
+// Dynamic exact counts, any day, any list size: 2, 20, 27.
+for (const count of [2, 20, 27]) {
+  const snap = parseCoachSnapshot({
+    date: "2026-12-26",
+    timezone: "Asia/Kolkata",
+    tasks: Array.from({ length: count }, (_, i) => ({
+      title: `Dynamic ${count} task ${i + 1}`,
+      section: "Skin",
+      time: "7:00 AM",
+      done: i === 0,
+    })),
+  });
+  assert.ok(snap);
+  const rec = buildCoachProgressRecord({
+    scans: [],
+    logs: [],
+    snapshot: snap,
+    fallbackDate: "2026-12-26",
+  });
+  assert.ok(rec.includes(`1/${count} ticked`), rec);
+  assert.ok(rec.includes(`Dynamic ${count} task ${count}`), rec);
+}
+
+// Persisted complete snapshot fallback: no direct snapshot, the
+// phone-persisted routine_snapshot_<day> JSON is the exact list.
+const persistedTasks = Array.from({ length: 27 }, (_, i) => ({
+  title: `Persisted task ${i + 1}`,
+  section: "Exercise",
+  time: "6:00 PM",
+  done: i < 5,
+}));
+const persistedLog = {
+  day: "2026-12-25",
+  habits: { "skin:SPF 50 every morning": false },
+  water_ml: 700,
+  answers: {
+    [routineSnapshotKey("2026-12-25")]: JSON.stringify({
+      date: "2026-12-25",
+      timezone: "Asia/Kolkata",
+      updatedAt: "2026-12-25T15:50:00.000Z",
+      tasks: persistedTasks,
+    }),
+  },
+};
+assert.equal(
+  parsePersistedRoutineSnapshot(persistedLog, "2026-12-25")?.tasks.length,
+  27
+);
+assert.equal(parsePersistedRoutineSnapshot(persistedLog, "2026-12-24"), null);
+const fromPersisted = buildCoachProgressRecord({
+  scans: [scan("2026-12-25", 2.6, 5.6)],
+  logs: [persistedLog],
+  snapshot: null,
+  fallbackDate: "2026-12-25",
+});
+assert.ok(fromPersisted.includes("5/27 ticked"), fromPersisted);
+assert.ok(fromPersisted.includes("Persisted task 27"), fromPersisted);
+assert.ok(!fromPersisted.includes("PARTIAL stored tick log"), fromPersisted);
+assert.ok(fromPersisted.includes("Water today: 700ml"), fromPersisted);
+
+// Empty direct snapshot still uses persisted; fresh direct wins.
+const emptyDirect = parseCoachSnapshot({ date: "2026-12-25", tasks: [] });
+const fromEmptyDirect = buildCoachProgressRecord({
+  scans: [],
+  logs: [persistedLog],
+  snapshot: emptyDirect,
+  fallbackDate: "2026-12-25",
+});
+assert.ok(fromEmptyDirect.includes("5/27 ticked"), fromEmptyDirect);
+const freshDirect = parseCoachSnapshot({
+  date: "2026-12-25",
+  tasks: [
+    { title: "Fresh one", done: true },
+    { title: "Fresh two", done: false },
+  ],
+});
+const fromFresh = buildCoachProgressRecord({
+  scans: [],
+  logs: [persistedLog],
+  snapshot: freshDirect,
+  fallbackDate: "2026-12-25",
+});
+assert.ok(fromFresh.includes("1/2 ticked"), fromFresh);
+assert.ok(!fromFresh.includes("Persisted task 27"), fromFresh);
+
+// Malformed persisted snapshot falls to partial guard, no total.
+const malformed = buildCoachProgressRecord({
+  scans: [],
+  logs: [
+    {
+      day: "2026-12-25",
+      habits: { "skin:SPF": false },
+      answers: { [routineSnapshotKey("2026-12-25")]: "{not json" },
+    },
+  ],
+  snapshot: null,
+  fallbackDate: "2026-12-25",
+});
+assert.ok(malformed.includes("PARTIAL stored tick log only"), malformed);
+assert.ok(!malformed.includes("0/1 ticked"), malformed);
 
 console.log("coach progress tests passed");

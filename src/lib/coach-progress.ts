@@ -82,7 +82,7 @@ export function parseCoachSnapshot(raw: unknown): CoachSnapshot | null {
       : "";
   const tasks: CoachSnapshotTask[] = [];
   if (Array.isArray(o.tasks)) {
-    for (const entry of o.tasks.slice(0, 40)) {
+    for (const entry of o.tasks.slice(0, 80)) {
       if (typeof entry !== "object" || entry === null) continue;
       const t = entry as Record<string, unknown>;
       const title = cleanText(t.title, 120);
@@ -274,6 +274,48 @@ export interface CoachLogRow {
   weight_kg?: number | null;
 }
 
+/** daily_logs.answers key holding the complete routine snapshot
+ *  the phone persists for that day (Routine and Coach both write
+ *  it). This is the exact dynamic task universe for the day, any
+ *  count. Stored habits keys are only touched keys and must never
+ *  be treated as the universe. */
+export const routineSnapshotKey = (day: string) =>
+  `routine_snapshot_${day}`;
+
+/** Validate the persisted complete routine snapshot for one log
+ *  row. JSON string per native contract, object tolerated. Date
+ *  must match the row day, tasks must be non-empty. Malformed
+ *  drops to null, never throws. */
+export function parsePersistedRoutineSnapshot(
+  log: CoachLogRow | undefined,
+  expectedDay: string
+): CoachSnapshot | null {
+  if (!log || log.day !== expectedDay) return null;
+  const raw = (log.answers ?? {})[routineSnapshotKey(expectedDay)];
+  let value: unknown = raw;
+  if (typeof raw === "string") {
+    if (!raw || raw.length > 30000) return null;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const updatedAt = (value as Record<string, unknown>).updatedAt;
+  if (
+    updatedAt !== undefined &&
+    (typeof updatedAt !== "string" || Number.isNaN(Date.parse(updatedAt)))
+  ) {
+    return null;
+  }
+  const parsed = parseCoachSnapshot(value);
+  if (!parsed || parsed.date !== expectedDay || parsed.tasks.length === 0) {
+    return null;
+  }
+  return parsed;
+}
+
 export interface CoachProgressInput {
   /** Scans newest first. */
   scans: CoachScanRow[];
@@ -305,8 +347,29 @@ function mealFromLog(log: CoachLogRow | undefined): MealDaySummary | null {
  */
 export function buildCoachProgressRecord(input: CoachProgressInput): string {
   const lines: string[] = ["REAL PROGRESS RECORD (quote only these facts):"];
-  const snapshot = input.snapshot;
-  const todayKey = snapshot?.date ?? input.logs[0]?.day ?? input.fallbackDate;
+  const directSnapshot = input.snapshot;
+  const todayKey =
+    directSnapshot?.date ?? input.logs[0]?.day ?? input.fallbackDate;
+  const todayLogEarly = input.logs.find((l) => l.day === todayKey);
+  // Exact task universe order: direct fresh phone snapshot, then
+  // the complete routine snapshot persisted for the same day,
+  // only then the partial habits guard below. Count is dynamic,
+  // whatever today's real list holds.
+  const persistedSnapshot =
+    directSnapshot && directSnapshot.tasks.length > 0
+      ? null
+      : parsePersistedRoutineSnapshot(todayLogEarly, todayKey);
+  const snapshot: CoachSnapshot | null =
+    directSnapshot && directSnapshot.tasks.length > 0
+      ? directSnapshot
+      : persistedSnapshot
+        ? {
+            ...persistedSnapshot,
+            waterMl: directSnapshot?.waterMl ?? persistedSnapshot.waterMl,
+            meal: directSnapshot?.meal ?? persistedSnapshot.meal,
+            targets: directSnapshot?.targets ?? persistedSnapshot.targets,
+          }
+        : directSnapshot;
   lines.push(
     `- Current local date: ${todayKey}${snapshot?.timezone ? ` (${snapshot.timezone})` : ""}.`
   );
@@ -348,9 +411,9 @@ export function buildCoachProgressRecord(input: CoachProgressInput): string {
     lines.push("- Latest scan: none on file with a PSL read.");
   }
 
-  // Today: realtime snapshot wins; stored log is the fallback.
-  const todayLog =
-    input.logs.find((l) => l.day === todayKey) ?? input.logs[0];
+  // Today: direct snapshot, then persisted complete snapshot,
+  // only then partial stored habits with no total.
+  const todayLog = todayLogEarly ?? input.logs[0];
   if (snapshot && snapshot.tasks.length > 0) {
     const done = snapshot.tasks.filter((t) => t.done);
     const unticked = snapshot.tasks.filter((t) => !t.done);
@@ -366,6 +429,12 @@ export function buildCoachProgressRecord(input: CoachProgressInput): string {
       `  Not ticked yet: ${unticked.length ? unticked.map(name).join("; ") : "nothing — today is fully ticked"}.`
     );
   } else if (todayLog?.habits && Object.keys(todayLog.habits).length > 0) {
+    // Stored habits contain only keys the phone has touched. They
+    // are a partial tick log, never today's full task universe:
+    // quoting ticked/total from these keys once made Coach claim
+    // "2 unticked" against a real 0/20 Routine (Zayne, 2026-12-25).
+    // Name only what is recorded and forbid any total until the
+    // phone sends its realtime snapshot of the exact fresh list.
     const entries = Object.entries(todayLog.habits).filter(
       ([k]) => k !== "__freeze"
     );
@@ -374,11 +443,16 @@ export function buildCoachProgressRecord(input: CoachProgressInput): string {
     const ticked = entries.filter(([, v]) => v === true).map(([k]) => titleOf(k));
     const unticked = entries.filter(([, v]) => v !== true).map(([k]) => titleOf(k));
     lines.push(
-      `- Today routine ${todayLog.day} (stored log): ${ticked.length}/${entries.length} ticked.`
+      `- Today routine ${todayLog.day}: PARTIAL stored tick log only. The full task list and total are NOT in this record. Never state a ticked total, an unticked total, or that only a named number of tasks remain.`
     );
-    lines.push(`  Ticked: ${ticked.length ? ticked.join("; ") : "nothing yet"}.`);
     lines.push(
-      `  Not ticked yet: ${unticked.length ? unticked.join("; ") : "nothing recorded unticked"}.`
+      `  Recorded ticked: ${ticked.length ? ticked.join("; ") : "none recorded"}.`
+    );
+    lines.push(
+      `  Recorded unticked: ${unticked.length ? unticked.join("; ") : "none recorded"}. These recorded names are not the whole list.`
+    );
+    lines.push(
+      "  If asked how many to-dos they have or what remains, say the full live list is in Routine and name only the recorded tasks above as recorded, never as the total."
     );
   } else {
     lines.push(
@@ -437,4 +511,5 @@ export const COACH_PROGRESS_RULES = `REAL PROGRESS RULES (override any demo or h
 - PSL out of 8 is the ONLY score reference. Never quote an overall score out of 100, a criteria score out of 100, or any trait number out of 100. Trait causes are named in words; region reads are PSL /8 only.
 - When progress or the plan comes up, use the REAL PROGRESS RECORD: latest scan date with PSL and Potential, the previous scan date and the exact change when one exists, and today's ticked count.
 - Name the real unticked tasks from the record when today, the plan or progress is discussed. Never substitute generic non-negotiables or invented tasks for the named unticked list.
+- Task totals are exact only when the record gives a ticked count from a complete routine snapshot, direct or persisted for that day. A PARTIAL stored tick log has no total: never say only N tasks, N unticked, or N left from recorded names, and never present recorded unticked names as the whole remaining list. Say the full live list is in Routine.
 - Meal and water worth comes from the logged record only: calories, protein, carbs, fat, sodium, fibre and water as logged, against targets only when the record shows targets. A partial meal log is partial, never under-eating.`;

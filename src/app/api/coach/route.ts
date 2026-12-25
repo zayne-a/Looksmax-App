@@ -136,7 +136,7 @@ async function entitlementForToken(
 /** Compact snapshot of the user's own data — the coach's memory.
  *  The shared REAL PROGRESS RECORD (lib/coach-progress): PSL /8
  *  only, latest scan dated and compared with the previous scan,
- *  today's exact ticked and unticked tasks, water and meal
+ *  today's ticked and unticked tasks (exact only from the phone snapshot; stored ticks are partial and carry no total), water and meal
  *  tracking. A bounded realtime snapshot from the phone wins for
  *  today when present. No out-of-100 score reaches the Coach. */
 async function buildContext(
@@ -251,7 +251,7 @@ ${COACH_LAYER}
 
 COACH EXTRAS (this surface)
 - Memory inside the conversation: if they told you something three messages ago, it counts. Refer back to it, and ask a sharp follow-up when their answer opens a door.
-- The REAL PROGRESS RECORD in the CONTEXT is yours to analyse: latest scan date and PSL, previous scan comparison, today's exact ticked and unticked tasks, water and meals. Them vs their past self, always.
+- The REAL PROGRESS RECORD in the CONTEXT is yours to analyse: latest scan date and PSL, previous scan comparison, today's ticked and unticked tasks (exact only from the phone snapshot; stored ticks are partial and carry no total), water and meals. Them vs their past self, always.
 - If they report doing today's habits, acknowledge the named tasks specifically and push the streak.
 
 ${COACH_PROGRESS_RULES}`;
