@@ -713,20 +713,97 @@ body.light .home-v11 .cicon{background:#dff3e7;color:#1d7a4d}
 .home-v11 .fxlearnterms .fxterm.fxhot{border-color:#5ee8b0;color:#5ee8b0}
 .home-v11 .fxlearnterms .fxterm.fxwarm{border-color:#ffd84d;color:#ffd84d}
 
-/* Hero face phone: dark green composition matching centre/right (Zayne 2026-12-25) */
-.home-v11 .facephone{width:min(290px,28vw);aspect-ratio:290/590;background:linear-gradient(165deg,#12362a 0%,#0a2117 55%,#07150e 100%);color:#f2fff7;border-radius:42px;padding:24px 18px 64px;box-shadow:0 34px 70px rgba(20,35,25,.38);text-align:left;display:flex;flex-direction:column}
-.home-v11 .facehead{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:900;letter-spacing:-.01em;white-space:nowrap}
-.home-v11 .faceclose{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:50%;background:rgba(94,232,176,.14);border:1px solid #2a5240;color:#b9f5d0;font-size:17px;font-weight:800}
-.home-v11 .faceai{margin-left:auto;background:#5ee8b0;color:#04120b;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:900}
-.home-v11 .facechips{display:flex;gap:8px;margin-top:16px}
-.home-v11 .facechips span{background:#0e2f22;border:1px solid #1d7a4d;color:#b9f5d0;border-radius:999px;padding:7px 12px;font-size:12.5px;font-weight:850;white-space:nowrap}
-.home-v11 .facechips span:last-child{background:#2a2110;border-color:#8a6d1f;color:#ffe9a3}
-.home-v11 .faceguide{margin:14px 2px 0;color:#cfe8da;font-size:14.5px;font-weight:750;line-height:1.4}
-.home-v11 .facephoto{position:relative;border-radius:26px;overflow:hidden;margin-top:14px;height:288px;flex:none;background:#0e2419}
-.home-v11 .facephoto img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(1.85);transform-origin:center 37%;display:block}
-.home-v11 .frontchip{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);background:rgba(4,18,11,.72);color:#fff;font-weight:900;letter-spacing:.22em;font-size:13px;padding:7px 12px 7px 15px;border-radius:999px;z-index:2}
-.home-v11 .facesel{display:flex;gap:8px;margin-top:16px;background:#0b1f16;border:1px solid #1d3a2b;border-radius:999px;padding:5px}
-.home-v11 .facesel span{flex:1;text-align:center;border-radius:999px;padding:9px 0;font-weight:900;font-size:15px;color:#a9c2b3}
-.home-v11 .facesel span.on{background:#5ee8b0;color:#04120b}
-.home-v11 .takepic{margin-top:14px;background:#fff;color:#101511;border-radius:999px;padding:15px;text-align:center;font-weight:950;font-size:16px}
-.home-v11 .gallery{margin-top:12px;text-align:center;color:#a9c2b3;font-weight:800;font-size:14px}
+
+/* ---- Phone view (Zayne 2026-12-25): homepage + header/footer at 390/360.
+   Desktop design above is unchanged; everything here is <=640px only. ---- */
+@media (max-width:640px) {
+  html, body { overflow-x: clip; }
+  .home-v11 section { padding:48px 18px; }
+  .home-v11 .hero { padding-top:36px; padding-bottom:44px; text-align:left; }
+  .home-v11 .hero .sub { margin:0; }
+  .home-v11 .hero .stores { flex-direction:column; align-items:stretch; max-width:330px; }
+  .home-v11 .hero .store { flex:none; justify-content:flex-start; padding:11px 16px; gap:12px; }
+  .home-v11 .hero .store svg { width:26px; height:30px; }
+  .home-v11 .hero .store small { font-size:11px; }
+  .home-v11 .hero .store b { font-size:20px; }
+  .home-v11 .eyebrow { font-size:11.5px; letter-spacing:.11em; }
+  .home-v11 h1 { font-size:42px; line-height:1.02; margin:14px 0; }
+  .home-v11 h2 { font-size:33px; margin:12px 0 24px; }
+  .home-v11 h3 { font-size:21px; }
+  .home-v11 .sub { font-size:17px; line-height:1.55; }
+  .home-v11 .stores { flex-wrap:wrap; gap:8px; margin:26px 0 6px; }
+  .home-v11 .store { flex:1 1 132px; justify-content:center; padding:9px 10px; gap:8px; min-height:56px; }
+  .home-v11 .store svg { width:20px; height:24px; }
+  .home-v11 .store small { font-size:9.5px; white-space:nowrap; }
+  .home-v11 .store b { font-size:17px; white-space:nowrap; }
+  /* Hero phones stack cleanly, floating cards inside the viewport */
+  .home-v11 .stage { flex-direction:column; align-items:center; gap:40px; padding:26px 0 14px; margin-top:26px; }
+  .home-v11 .blob1 { width:280px; height:280px; left:-70px; }
+  .home-v11 .blob2 { width:260px; height:260px; right:-70px; }
+  .home-v11 .phonewrap { width:min(302px,88vw); }
+  .home-v11 .phonewrap.left { transform:rotate(-3deg); }
+  .home-v11 .phonewrap.right { transform:rotate(3deg); }
+  .home-v11 .phonewrap .phone,
+  .home-v11 .phonewrap.center .phone,
+  .home-v11 .resultphone,
+  .home-v11 .mealphone { width:100%; }
+  .home-v11 .phonewrap .phone { border-radius:34px; display:block; }
+  .home-v11 .resultphone { border-radius:38px; padding:24px 16px; }
+  .home-v11 .bigring { width:106px; height:106px; border-width:10px; }
+  .home-v11 .bigring b { font-size:36px; }
+  .home-v11 .scoregrid div { padding:13px; }
+  .home-v11 .scoregrid b { font-size:24px; }
+  .home-v11 .mealphone { border-radius:38px; padding:20px 15px; }
+  .home-v11 .mealphoto img { height:262px; }
+  .home-v11 .mealstats b { font-size:17px; }
+  .home-v11 .mealpill { font-size:12.5px; }
+  .home-v11 .bracket { width:36px; height:36px; border-width:4px; }
+  .home-v11 .bracket.tl { left:-9px; top:-9px; }
+  .home-v11 .bracket.tr { right:-9px; top:-9px; }
+  .home-v11 .bracket.bl { left:-9px; bottom:-9px; }
+  .home-v11 .bracket.br { right:-9px; bottom:-9px; }
+  .home-v11 .tag { bottom:16px; padding:8px 15px; font-size:14px; }
+  .home-v11 .float { padding:10px 13px; border-radius:16px; }
+  .home-v11 .float b { font-size:24px; }
+  .home-v11 .float span { font-size:13px; }
+  .home-v11 .float.f1 { right:-4px; top:74px; }
+  .home-v11 .float.f2 { display:block; left:-4px; top:26px; font-size:12px; }
+  .home-v11 .float.f3 { right:-4px; top:104px; }
+  /* Creator, includes, why */
+  .home-v11 .steps > div { padding:26px 22px; }
+  .home-v11 article { padding:24px 22px; border-radius:24px; }
+  .home-v11 .btn { display:inline-flex; align-items:center; justify-content:center; min-height:50px; padding:14px 24px; }
+  .home-v11 .cta { margin:28px 0 4px; }
+  .home-v11 .pills { gap:8px; margin-top:24px; }
+  .home-v11 .pill { display:inline-flex; align-items:center; min-height:44px; padding:10px 15px; font-size:14.5px; }
+  .home-v11 .pills.big .pill { padding:12px 17px; font-size:15.5px; }
+  /* Comparison stays a table, sized for phone */
+  .home-v11 .compare { border-radius:24px; }
+  .home-v11 .crow { grid-template-columns:1.02fr .6fr .6fr 1.05fr; gap:6px; padding:15px 10px; font-size:13px; line-height:1.35; }
+  .home-v11 .crow.head { font-size:12.5px; }
+  .home-v11 .crow .us { padding:8px 9px; border-radius:12px; }
+  .home-v11 .crow > span { min-width:0; overflow-wrap:break-word; }
+  .home-v11 .crow.price { font-size:12px; }
+  .home-v11 .crow.price b { font-size:15px; }
+  .home-v11 .yes { font-size:18px; }
+  /* Feature cards */
+  .home-v11 .fcard { padding:14px 14px 20px; border-radius:24px; }
+  .home-v11 .fxvis { height:352px; }
+  .home-v11 .fxweek { left:12px; right:12px; }
+  .home-v11 .fxday { width:33px; height:33px; }
+  .home-v11 .fxtasks, .home-v11 .fxclimb, .home-v11 .fxbars, .home-v11 .fxmacros { left:12px; right:12px; }
+  .home-v11 .fxchat { inset:14px; }
+  .home-v11 .fxsearch { left:12px; right:12px; font-size:14.5px; padding:13px 16px; }
+  /* FAQ + final */
+  .home-v11 details { padding:6px 18px; border-radius:18px; }
+  .home-v11 summary { font-size:16.5px; padding:13px 0; min-height:44px; }
+  .home-v11 .faqsec { padding-bottom:18px; }
+  .home-v11 .final { padding-top:18px; padding-bottom:44px; }
+  .home-v11 .final img { width:76px; }
+}
+@media (max-width:400px) {
+  .home-v11 h1 { font-size:37px; }
+  .home-v11 h2 { font-size:30px; }
+  .home-v11 .crow { font-size:12.5px; padding:14px 10px; }
+  .home-v11 .phonewrap { width:min(292px,90vw); }
+}
