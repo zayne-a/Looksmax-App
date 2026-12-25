@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { buildHealthPayload, cloudflareReadiness, deleteR2Object, fetchR2ObjectBase64, isValidScanKey, mediaUrl, r2PresignedUrl, r2ScanUploadUrls } from "../src/lib/cloudflare-edge.ts";
+import { buildHealthPayload, cloudflareReadiness, deleteR2Object, fetchR2ObjectBase64, isValidMealKey, isValidScanKey, mealRequestIdFromKey, mediaUrl, r2MealUploadUrl, r2PresignedUrl, r2ScanUploadUrls } from "../src/lib/cloudflare-edge.ts";
 
 const empty = {} as unknown as NodeJS.ProcessEnv;
 assert.deepEqual(cloudflareReadiness(empty), { apiToken:false, accountId:false, r2:false, r2PublicMedia:false, turnstile:false, turnstileEnforced:false, webAnalytics:false });
@@ -21,6 +21,20 @@ assert.equal(isValidScanKey("scans/u1/s1/", "u1", "s1"), false);
 assert.equal(isValidScanKey(null, "u1", "s1"), false);
 assert.equal(isValidScanKey("scans/u1/s1/front.jpg", "", "s1"), false);
 
+// Meal key ownership + upload url
+assert.equal(r2MealUploadUrl("u1", "mealreq1", empty), null);
+assert.equal(isValidMealKey("meals/u1/mealreq1/meal.jpg", "u1"), true);
+assert.equal(isValidMealKey("meals/u1/mealreq1/meal.jpg", "u1", "mealreq1"), true);
+assert.equal(isValidMealKey("meals/u1/mealreq1/meal.jpg", "u1", "otherreq"), false);
+assert.equal(isValidMealKey("meals/u2/mealreq1/meal.jpg", "u1"), false);
+assert.equal(isValidMealKey("scans/u1/mealreq1/front.jpg", "u1"), false);
+assert.equal(isValidMealKey("meals/u1/mealreq1/../meal.jpg", "u1"), false);
+assert.equal(isValidMealKey("meals/u1/mealreq1/nested/meal.jpg", "u1"), false);
+assert.equal(isValidMealKey("meals/u1/short/meal.jpg", "u1"), false);
+assert.equal(isValidMealKey(null, "u1"), false);
+assert.equal(mealRequestIdFromKey("meals/u1/mealreq1/meal.jpg", "u1"), "mealreq1");
+assert.equal(mealRequestIdFromKey("meals/u2/mealreq1/meal.jpg", "u1"), null);
+
 // Signed DELETE
 const del = r2PresignedUrl({ method:"DELETE", key:"scans/u1/s1/front.jpg", accountId:"acct", accessKeyId:"AK", secretAccessKey:"SK", bucket:"mewmax-private", now:new Date("2026-12-25T00:00:00Z") });
 assert.ok(del.includes("X-Amz-Signature="));
@@ -39,6 +53,11 @@ assert.equal(buildHealthPayload(empty).paidKeyConfigured, false);
 const r2env = { CLOUDFLARE_ACCOUNT_ID:"acct", R2_ACCESS_KEY_ID:"AK", R2_SECRET_ACCESS_KEY:"SK", R2_BUCKET:"mewmax-private" } as unknown as NodeJS.ProcessEnv;
 // Fetch: unconfigured, ok, oversize cap, HTTP failure
 assert.deepEqual(await fetchR2ObjectBase64("scans/u1/s1/front.jpg", { env: empty, maxBytes: 100 }), { ok:false, code:"r2_unavailable", status:null });
+const mealUpload = r2MealUploadUrl("u1", "mealreq1", r2env);
+assert.ok(mealUpload);
+assert.equal(mealUpload.mealKey, "meals/u1/mealreq1/meal.jpg");
+assert.ok(mealUpload.mealPutUrl.includes("/mewmax-private/meals/u1/mealreq1/meal.jpg?"));
+assert.ok(mealUpload.mealPutUrl.includes("X-Amz-Signature="));
 const okFetch = async () => new Response(Buffer.from("jpeg-bytes"), { status:200, headers:{ "content-type":"image/jpeg" } });
 const fetched = await fetchR2ObjectBase64("scans/u1/s1/front.jpg", { env: r2env, maxBytes: 100, fetchImpl: okFetch as typeof fetch });
 assert.equal(fetched.ok, true);
