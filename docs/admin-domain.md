@@ -1,37 +1,41 @@
-# Admin subdomain: ad.<domain>/kv2
+# Admin subdomain: ad.mewmax.xyz/kv2
 
 Rule (Zayne, 2026-12-25): direct `/kv2` on the main public host must
-not work. Admin login lives only at `ad.<domain>/kv2`.
+not work. Admin login lives only at `ad.mewmax.xyz/kv2`.
 
-## Current state: transition, not enforced yet
+## Current state: live and enforced
 
-Live host is `looksmax-app-ten.vercel.app`. An `ad.` subdomain cannot
-exist under `vercel.app`, so enforcing today would lock the owner out
-completely. Code is ready and tested (`src/proxy.ts`,
-`src/lib/admin-host.ts`); enforcement switches on automatically the
-moment `ADMIN_HOSTS` is configured. Until then `/kv2` answers with
-header `x-admin-host-mode: transition`.
+- `mewmax.xyz` bought at Hostinger 2026-12-25, DNS in Cloudflare
+  (nameservers emma/terry.ns.cloudflare.com), Vercel origin.
+- `www.mewmax.xyz` redirects to apex. `ad.mewmax.xyz` serves the
+  same Vercel project for the admin door.
+- Code defaults enforce the host gate with no env dependency:
+  `src/lib/admin-host.ts` defaults `ADMIN_HOSTS=ad.mewmax.xyz`,
+  enforcement on. `ADMIN_HOST_ENFORCEMENT=off` is emergency escape
+  only. Setting the env vars explicitly in Vercel is still good
+  hygiene when team access allows.
+- Canonical origin defaults to `https://mewmax.xyz` in
+  `src/lib/site-url.ts`; `NEXT_PUBLIC_SITE_URL` overrides for a
+  future domain switch.
+- Legacy `looksmax-app-ten.vercel.app` page GET/HEAD requests 308
+  to mewmax.xyz via `src/proxy.ts`. `/api/*` is excluded so the
+  phone app scan API base keeps working until moved by config.
 
-## Exact steps to enforce
+## Verify after deploy
 
-1. Buy/connect the domain (planned `mewmax.ai`) and put DNS in
-   Cloudflare.
-2. In the MewMax Vercel project, add domains `mewmax.ai`,
-   `www.mewmax.ai` and `ad.mewmax.ai`.
-3. Create the DNS records Vercel shows for each domain in Cloudflare
-   (apex A record, `www` and `ad` CNAMEs to the Vercel target).
-   Keep `ad` DNS-only (grey cloud) until Vercel SSL is issued, then
-   proxy it if Cloudflare Access will front it.
-4. Wait for Vercel to show all three domains valid with SSL.
-5. Set Vercel env vars on the MewMax project:
-   - `ADMIN_HOSTS=ad.mewmax.ai`
-   - `ADMIN_HOST_ENFORCEMENT=on`
-6. Redeploy. Verify:
-   - `https://mewmax.ai/kv2` returns 404.
-   - `https://ad.mewmax.ai/kv2` loads admin login.
-   - `https://ad.mewmax.ai/admin` still blocks non-admins.
-7. Then put Cloudflare Access in front of `ad.mewmax.ai` for the
-   second lock (email/MFA at the edge).
+- `https://mewmax.xyz/` 200, canonical mewmax.xyz.
+- `https://mewmax.xyz/kv2` 404.
+- `https://ad.mewmax.xyz/kv2` 200 admin login.
+- `https://looksmax-app-ten.vercel.app/` 308 to mewmax.xyz.
+- Sitemap and robots list mewmax.xyz URLs only.
+
+## Still later
+
+- Cloudflare Access in front of `ad.mewmax.xyz` (email/MFA edge lock).
+- Registrar transfer Hostinger to Cloudflare after lock, around
+  2027-02-22. Auto-renew was off at purchase check; turn it on.
+- R2 buckets, Turnstile, Web Analytics activation per
+  docs/cloudflare-r2.md.
 
 `/admin` and every admin API keep the existing `is_admin` check
 regardless of host. Host gating is the door location, never the

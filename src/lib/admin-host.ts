@@ -3,12 +3,10 @@
  * the admin subdomain, ad.<domain>. Main public host returns 404
  * once enforcement is on.
  *
- * Safe transition: ad.<domain> does not exist yet (current host is
- * looksmax-app-ten.vercel.app, which cannot have an ad. subdomain),
- * so enforcement stays OFF until ADMIN_HOSTS is configured with the
- * real admin host. The moment ADMIN_HOSTS is set, or
- * ADMIN_HOST_ENFORCEMENT=on, main-host /kv2 404s. This prevents
- * locking the owner out before DNS exists. See docs/admin-domain.md.
+ * Live since 2026-12-25: ad.mewmax.xyz resolves and serves /kv2,
+ * so enforcement is ON by default. ADMIN_HOSTS overrides the list;
+ * ADMIN_HOST_ENFORCEMENT=off is the emergency escape hatch only.
+ * See docs/admin-domain.md.
  */
 export function normaliseHost(host: string | null | undefined): string {
   return (host ?? "").toLowerCase().split(":")[0].trim();
@@ -17,7 +15,7 @@ export function normaliseHost(host: string | null | undefined): string {
 export function allowedAdminHosts(
   env: Record<string, string | undefined> = process.env
 ): string[] {
-  return (env.ADMIN_HOSTS ?? "")
+  return (env.ADMIN_HOSTS ?? "ad.mewmax.xyz")
     .split(",")
     .map((h) => normaliseHost(h))
     .filter(Boolean);
@@ -26,9 +24,8 @@ export function allowedAdminHosts(
 export function adminHostEnforced(
   env: Record<string, string | undefined> = process.env
 ): boolean {
-  return (
-    env.ADMIN_HOST_ENFORCEMENT === "on" || allowedAdminHosts(env).length > 0
-  );
+  if (env.ADMIN_HOST_ENFORCEMENT === "off") return false;
+  return true;
 }
 
 export function isAdminHost(
@@ -48,6 +45,6 @@ export function kv2Allowed(
   host: string | null | undefined,
   env: Record<string, string | undefined> = process.env
 ): boolean {
-  if (!adminHostEnforced(env)) return true; // transition state
+  if (!adminHostEnforced(env)) return true; // emergency escape only
   return isAdminHost(host, env);
 }

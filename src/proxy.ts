@@ -1,31 +1,57 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { adminHostEnforced, kv2Allowed } from "@/lib/admin-host";
+import { adminHostEnforced, isAdminHost, kv2Allowed, normaliseHost } from "@/lib/admin-host";
+import { LEGACY_SITE_HOST, SITE_URL } from "@/lib/site-url";
 
 /**
- * /kv2 host gate (2026-12-25): admin login only on ad.<domain>.
- * Main public host gets a plain 404 once enforcement is on
- * (ADMIN_HOSTS configured). Until the subdomain exists, transition
- * state keeps owner access and marks the response header so the
- * state is visible, never silent. /admin and admin APIs keep their
- * existing is_admin authorization untouched.
+ * Domain launch gate (2026-12-25):
+ * - /kv2 only on ad.mewmax.xyz; main host gets plain 404.
+ * - Legacy looksmax-app-ten.vercel.app page requests 308 to
+ *   mewmax.xyz. API and asset paths are excluded by the matcher and
+ *   the method check, so the phone app scan API base keeps working
+ *   until it is moved by remote config.
+ * /admin and admin APIs keep existing is_admin authorization.
  */
 export function proxy(request: NextRequest) {
-  const host =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  if (!kv2Allowed(host)) {
-    return new NextResponse("Not found", {
-      status: 404,
-      headers: { "x-robots-tag": "noindex, nofollow" },
-    });
-  }
-  const res = NextResponse.next();
-  res.headers.set(
-    "x-admin-host-mode",
-    adminHostEnforced() ? "enforced" : "transition"
+  const host = normaliseHost(
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host")
   );
-  return res;
+  const { pathname, search } = request.nextUrl;
+
+  if (pathname === "/kv2" || pathname.startsWith("/kv2/")) {
+    if (!kv2Allowed(host)) {
+      return new NextResponse("Not found", {
+        status: 404,
+        headers: { "x-robots-tag": "noindex, nofollow" },
+      });
+    }
+    const res = NextResponse.next();
+    res.headers.set(
+      "x-admin-host-mode",
+      adminHostEnforced() ? "enforced" : "transition"
+    );
+    return res;
+  }
+
+  // Admin host stays on ad.*: never bounce to apex. Non-admin paths
+  // on ad host go to the admin door on the same host.
+  if (
+    isAdminHost(host) &&
+    !pathname.startsWith("/admin") &&
+    !pathname.startsWith("/reset-password")
+  ) {
+    return NextResponse.redirect(new URL("/kv2", request.url), 308);
+  }
+
+  if (
+    host === LEGACY_SITE_HOST &&
+    (request.method === "GET" || request.method === "HEAD")
+  ) {
+    return NextResponse.redirect(`${SITE_URL}${pathname}${search}`, 308);
+  }
+
+  return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/kv2", "/kv2/:path*"],
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };

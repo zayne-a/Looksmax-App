@@ -37,7 +37,7 @@ export default function Kv2Login() {
   useEffect(() => {
     let live = true;
     void isAdminSession().then((ok) => {
-      if (live && ok) router.replace("/admin");
+      if (live && ok) window.location.assign("/admin");
     });
     return () => { live = false; };
   }, [router]);
@@ -65,7 +65,7 @@ export default function Kv2Login() {
       setError("Access denied.");
       return;
     }
-    router.replace("/admin");
+    window.location.assign("/admin");
   };
 
   const onForgot = async () => {

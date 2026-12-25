@@ -421,10 +421,10 @@ function ControlCentre({ token }: { token: string }) {
                   : "No Cloudflare API token connected. DNS control stays manual until you add a custom domain and token. Nothing here fakes DNS edits."}
               </p>
               <p style={{ color: C.muted, fontSize: 13 }}>
-                Path: buy/connect domain → DNS in Cloudflare → ad subdomain in Vercel → set ADMIN_HOSTS → main host /kv2 404s → Access in front of ad host → R2 photo upload → Queue scan jobs.
+                Live: mewmax.xyz on Cloudflare DNS, Vercel origin, ad.mewmax.xyz admin door enforced, main host /kv2 404s. Next: Cloudflare Access in front of ad host, R2 photo upload, Queue scan jobs.
                 {data.readiness.adminHostEnforced
                   ? ` Enforced now for: ${data.readiness.adminHosts.join(", ") || "ad.* hosts"}.`
-                  : " Transition state: main host /kv2 still works until the ad subdomain exists, so you are never locked out."}
+                  : " Transition state only if ADMIN_HOST_ENFORCEMENT=off emergency escape is set."}
               </p>
             </div>
           </>

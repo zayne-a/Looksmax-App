@@ -254,10 +254,10 @@ export async function GET(req: Request) {
     },
     domains: [
       { host: SITE_HOST, role: "Live website + API", state: "live", dns: dnsCurrent, ssl: "Vercel managed" },
-      { host: "mewmax.xyz", role: "Launch domain, bought at Hostinger, Cloudflare DNS next", state: "not connected", dns: dnsAi, ssl: "after DNS" },
+      { host: "mewmax.xyz", role: "Live launch domain, Hostinger registrar, Cloudflare DNS, Vercel origin", state: "live", dns: dnsAi, ssl: "live" },
       { host: "mewmax.app", role: "Future spare domain", state: "not connected", dns: dnsApp, ssl: "after DNS" },
       { host: "app.mewmax.xyz", role: "Planned app/API subdomain", state: "planned", dns: null, ssl: "after DNS" },
-      { host: "ad.mewmax.xyz", role: "Admin login /kv2 only here, Cloudflare Access later", state: adminHostEnforced() ? "enforced" : "transition: main host still open until DNS", dns: null, ssl: "after DNS" },
+      { host: "ad.mewmax.xyz", role: "Admin login /kv2 only here, main host /kv2 404, Cloudflare Access later", state: adminHostEnforced() ? "live, enforced" : "transition", dns: null, ssl: "live" },
     ],
     links,
   });
