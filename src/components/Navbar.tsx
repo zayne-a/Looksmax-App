@@ -1,5 +1,4 @@
 import Link from "next/link";
-import AccountLink from "@/components/AccountLink";
 const links=[
  {href:"/how-the-scan-works",label:"The scan"},
  {href:"/guides",label:"Guides"},
@@ -30,10 +29,8 @@ export default function Navbar(){
       </span>
      </span>
      {links.slice(1).map(l=>(<Link key={l.href} href={l.href} className="transition hover:text-bone">{l.label}</Link>))}
-     <AccountLink/>
     </nav>
     <div className="flex items-center gap-4 text-sm font-medium text-muted">
-     <span className="lg:hidden"><AccountLink/></span>
      <Link href="/#app" className="btn-gold rounded-full px-5 py-2.5 text-sm font-semibold">Get the app</Link>
     </div>
    </div>
