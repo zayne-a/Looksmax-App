@@ -29,6 +29,7 @@ import {
   MEAL_FOODS,
   computeMeal,
   mealAiCountKey,
+  reconcileNutrientBlock,
   validateMealItems,
   type Nutrients,
 } from "@/lib/meal-foods";
@@ -489,7 +490,10 @@ Rules:
 - For each item give gramsLow, gramsEstimate, gramsHigh: your honest portion range for what is on the plate, edible portion only. The range must be wide enough to cover your real uncertainty (photo portion estimates are rough) — a too-narrow range is a wrong answer.
 - confidence is 0..1 for the identification itself.
 - portionConfidence is 0..1 for the gram estimate only (how sure you are of the portion size, separate from what the food is). A heaped/mixed/occluded portion is low; a single countable item is high.
-- hiddenIngredients: things likely present but not clearly visible (cooking oil, butter, sauce, sugar in a drink). List them; do not add them as separate items unless clearly a major component.
+- DECOMPOSE composite plates into components, never one blended guess: eggs avocado toast = egg_whole + bread + avocado (+ oil/butter if sheen visible); grilled chicken plate = chicken + each side; Indian thali = roti/rice + dal + sabzi (mixed_vegetables or curry_sauce) + curd + cooking_oil_ghee.
+- Countable anchors, edible grams: 1 egg ~50g, 1 bread slice 30-40g, 1 roti 35-45g, 1 naan 80-100g, half avocado 68-100g depending variety, chicken breast piece 140-200g, 1 cup cooked rice/dal ~180-200g. State the count you saw in notes (e.g. "2 eggs, 2 slices").
+- Sanity-check composition before answering: toast cannot carry chicken-level protein; if your items imply that, you have misread the plate. Portions must be plausible for one plate.
+- hiddenIngredients: things likely present but not clearly visible. Cooking oil/ghee/butter in a cooked dish is CALORIES, not a footnote: add it as its own item (typically 5-15g) whenever the dish is fried, curried, tadka dal, sabzi, or visibly glossy. List only truly minor traces in hiddenIngredients.
 - If the photo shows no food, return isFood false and an empty items array.
 - uncertainty: one short sentence on what most limits accuracy here (hidden oil, portion depth, mixed dish...).
 
@@ -531,7 +535,8 @@ function validateNutrientBlock(
     fibreG: pick(o.fibreG ?? o.fiberG, max.macro),
     sodiumMg: pick(o.sodiumMg, 40000),
   };
-  return Object.values(block).some((v) => v !== null) ? block : null;
+  const reconciled = reconcileNutrientBlock(block, per);
+  return Object.values(reconciled).some((v) => v !== null) ? reconciled : null;
 }
 
 function isComplete(
@@ -670,6 +675,7 @@ async function barcodeLookup(code: string): Promise<NextResponse> {
       40000
     ),
   };
+  Object.assign(per100, reconcileNutrientBlock(per100, "100g"));
   const present = Object.entries(per100).filter(([, v]) => v !== null);
   if (present.length === 0) {
     return err(
