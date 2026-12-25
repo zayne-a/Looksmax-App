@@ -10,6 +10,14 @@ import {
   type EngineConfig,
   type EngineId,
 } from "@/lib/scoring-engine";
+import {
+  cfCreateDnsRecord, cfListDnsRecords, normaliseSlug,
+  normaliseSubdomainLabel, validDnsTarget, validTargetUrl,
+  type SubdomainPlan,
+} from "@/lib/site-content";
+import {
+  LINKS_KEY, PAGES_KEY, SUBDOMAINS_KEY, readSiteContent, writeKey,
+} from "@/lib/site-content-store";
 
 /**
  * /api/admin/control — MewMax control centre data + simple controls
@@ -202,6 +210,11 @@ export async function GET(req: Request) {
   const poolCount = (process.env.GEMINI_API_KEYS ?? "")
     .split(",").map((s) => s.trim()).filter(Boolean).length;
 
+  const [siteContent, cfDns] = await Promise.all([
+    readSiteContent(admin),
+    cfListDnsRecords(SITE_HOST),
+  ]);
+
   return NextResponse.json({
     generatedAt: new Date().toISOString(),
     counts: {
@@ -260,6 +273,10 @@ export async function GET(req: Request) {
       { host: "ad.mewmax.xyz", role: "Admin login /kv2 only here, main host /kv2 404, Cloudflare Access later", state: adminHostEnforced() ? "live, enforced" : "transition", dns: null, ssl: "live" },
     ],
     links,
+    siteContent,
+    cloudflareDns: cfDns.ok
+      ? { state: "connected", detail: "Live DNS records from Cloudflare.", records: cfDns.data }
+      : { state: cfDns.state, detail: cfDns.detail, records: [] },
   });
 }
 
@@ -350,6 +367,121 @@ export async function POST(req: Request) {
       WARM_PATHS.map(async (p) => ({ path: p, ...(await timedFetch(`${SITE}${p}`)) }))
     );
     return NextResponse.json({ ok: true, warmed: results });
+  }
+
+  /* ---- Custom pages, short links, subdomains (2026-12-25) ---- */
+  const siteActions = [
+    "savePage", "deletePage", "saveLink", "deleteLink",
+    "createSubdomain", "deleteSubdomainPlan",
+  ];
+  if (siteActions.includes(String(action))) {
+    const { data: caller } = await auth.admin
+      .from("profiles").select("email").eq("id", auth.userId).single();
+    const updatedBy = typeof caller?.email === "string" ? caller.email : "admin";
+    const now = new Date().toISOString();
+    const content = await readSiteContent(auth.admin);
+    const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
+
+    if (action === "savePage" || action === "deletePage") {
+      const slug = normaliseSlug(body.slug);
+      if (!slug) return bad("Slug is invalid or reserved for an existing route.");
+      if (action === "deletePage") {
+        const next = content.pages.filter((p) => p.slug !== slug);
+        if (!(await writeKey(auth.admin, PAGES_KEY, next, updatedBy)))
+          return NextResponse.json({ error: "Could not delete page" }, { status: 500 });
+        try { revalidatePath(`/${slug}`); } catch { /* cache TTL covers it */ }
+        return NextResponse.json({ ok: true, siteContent: { ...content, pages: next } });
+      }
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 140) : "";
+      const pageBody = typeof body.body === "string" ? body.body.slice(0, 20000) : "";
+      if (!title) return bad("Page title is required.");
+      if (content.links.some((l) => l.slug === slug))
+        return bad(`/${slug} is already a short link. Delete the link first.`);
+      const page = {
+        slug, title, body: pageBody,
+        published: body.published === true, updatedAt: now,
+      };
+      const next = [...content.pages.filter((p) => p.slug !== slug), page]
+        .sort((a, b) => a.slug.localeCompare(b.slug));
+      if (!(await writeKey(auth.admin, PAGES_KEY, next, updatedBy)))
+        return NextResponse.json({ error: "Could not save page" }, { status: 500 });
+      try { revalidatePath(`/${slug}`); } catch { /* cache TTL covers it */ }
+      return NextResponse.json({
+        ok: true, page, url: `${SITE}/${slug}`,
+        siteContent: { ...content, pages: next },
+      });
+    }
+
+    if (action === "saveLink" || action === "deleteLink") {
+      const slug = normaliseSlug(body.slug);
+      if (!slug) return bad("Slug is invalid or reserved for an existing route.");
+      if (action === "deleteLink") {
+        const next = content.links.filter((l) => l.slug !== slug);
+        if (!(await writeKey(auth.admin, LINKS_KEY, next, updatedBy)))
+          return NextResponse.json({ error: "Could not delete link" }, { status: 500 });
+        return NextResponse.json({ ok: true, siteContent: { ...content, links: next } });
+      }
+      const target = validTargetUrl(body.target);
+      if (!target) return bad("Target must be an https URL or a /path on this site.");
+      if (content.pages.some((p) => p.slug === slug))
+        return bad(`/${slug} is already a custom page. Delete the page first.`);
+      const existing = content.links.find((l) => l.slug === slug);
+      const link = {
+        slug, target,
+        label: typeof body.label === "string" ? body.label.trim().slice(0, 80) : "",
+        enabled: body.enabled !== false,
+        clicks: existing?.clicks ?? 0,
+        updatedAt: now,
+      };
+      const next = [...content.links.filter((l) => l.slug !== slug), link]
+        .sort((a, b) => a.slug.localeCompare(b.slug));
+      if (!(await writeKey(auth.admin, LINKS_KEY, next, updatedBy)))
+        return NextResponse.json({ error: "Could not save link" }, { status: 500 });
+      return NextResponse.json({
+        ok: true, link, url: `${SITE}/${slug}`, goUrl: `${SITE}/go/${slug}`,
+        siteContent: { ...content, links: next },
+      });
+    }
+
+    if (action === "deleteSubdomainPlan") {
+      const label = normaliseSubdomainLabel(body.label);
+      if (!label) return bad("Invalid subdomain label.");
+      const next = content.subdomains.filter((s) => s.label !== label);
+      if (!(await writeKey(auth.admin, SUBDOMAINS_KEY, next, updatedBy)))
+        return NextResponse.json({ error: "Could not delete subdomain plan" }, { status: 500 });
+      return NextResponse.json({ ok: true, siteContent: { ...content, subdomains: next } });
+    }
+
+    // createSubdomain: real Cloudflare DNS record when the token
+    // allows it, honest planned/failed state when it does not.
+    const label = normaliseSubdomainLabel(body.label);
+    if (!label) return bad("Label is invalid or reserved (www/ad/admin are protected).");
+    const type: "A" | "CNAME" = body.type === "A" ? "A" : "CNAME";
+    const target = validDnsTarget(type, body.target);
+    if (!target) return bad(type === "A" ? "Target must be an IPv4 address." : "Target must be a hostname.");
+    const host = `${label}.${SITE_HOST}`;
+    const record = { type, name: host, content: target, proxied: body.proxied === true };
+    const created = await cfCreateDnsRecord(SITE_HOST, record);
+    const plan: SubdomainPlan = {
+      label, host, type, target, proxied: record.proxied,
+      purpose: typeof body.purpose === "string" ? body.purpose.trim().slice(0, 120) : "",
+      state: created.ok ? "live" : created.state === "api-error" ? "failed" : "planned",
+      detail: created.ok
+        ? "DNS record created in Cloudflare. Add the host in Vercel domains too if it must serve this site."
+        : `${created.detail} Record preview saved as planned, nothing was created.`,
+      updatedAt: now,
+    };
+    const next = [...content.subdomains.filter((s) => s.label !== label), plan]
+      .sort((a, b) => a.label.localeCompare(b.label));
+    if (!(await writeKey(auth.admin, SUBDOMAINS_KEY, next, updatedBy)))
+      return NextResponse.json({ error: "Could not save subdomain plan" }, { status: 500 });
+    return NextResponse.json({
+      ok: true, subdomain: plan, recordPreview: record,
+      cloudflare: created.ok
+        ? { state: "created", record: created.data }
+        : { state: created.state, detail: created.detail },
+      siteContent: { ...content, subdomains: next },
+    });
   }
 
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
