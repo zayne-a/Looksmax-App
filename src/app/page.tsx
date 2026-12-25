@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { HOME_IMAGES } from "@/lib/home-images";
+import { FeatureCards } from "@/components/FeatureCards";
 
 export const instant = false;
 
@@ -75,16 +76,6 @@ function StoreBadges() {
   );
 }
 
-const features = [
-  { href: "/how-the-scan-works", img: HOME_IMAGES.shotFace, chip: "PSL 5.6 · Potential 5.8", title: "AI Face Scan", text: "Front and side scan. PSL out of 8, Potential, eyes, midface and thirds." },
-  { href: "/#app", img: HOME_IMAGES.shotMeal, chip: "1,813 kcal left", title: "Meal Scan", text: "Snap your plate. Calories, macros and debloat check in seconds." },
-  { href: "/#app", img: HOME_IMAGES.shotCoach, chip: "Max Coach", title: "AI Coach", text: "Max reads your scans and meals, then tells you the next move." },
-  { href: "/guides", img: HOME_IMAGES.shotRoutine, chip: "Today plan", title: "Daily Routine", text: "Your personalised plan for today. Tick it off, ascend daily." },
-  { href: "/guides", img: HOME_IMAGES.shotGuides, chip: "Protocols", title: "Guides", text: "Step by step protocols for every weak point your scan finds." },
-  { href: "/#app", img: HOME_IMAGES.shotCommunity, chip: "Community", title: "Community", text: "Challenges and people on the same climb. No fake counts." },
-  { href: "/learn", img: HOME_IMAGES.shotLearn, chip: "Learn PSL", title: "Learn", text: "46 pages that teach the language behind your score." },
-  { href: "/vault", img: HOME_IMAGES.shotVault, chip: "The Vault", title: "The Vault", text: "Deep methods and terms when you want the full arsenal." },
-];
 
 export default function Home() {
   return (
@@ -92,7 +83,7 @@ export default function Home() {
       <section className="hero" id="download">
         <p className="eyebrow">AI PSL score + AI meal tracking</p>
         <h1>Meet MewMax<br /><span>Scan your face and food<br />with just a picture</span></h1>
-        <p className="sub">Available in 28 languages. Get your honest PSL score out of 8 and your potential from a photo, then track the meals that build the body behind the face. One daily plan joins both scans.</p>
+        <p className="sub">Get your honest PSL score out of 8 and your potential from a photo, then track the meals that build the body behind the face. One daily plan joins both scans, in your own language.</p>
         <StoreBadges />
         <div className="stage">
           <div className="blob blob1" /><div className="blob blob2" />
@@ -132,7 +123,7 @@ export default function Home() {
                 <span className="mealname">Eggs avocado toast</span>
               </div>
               <div className="mealstats">
-                <div className="mkcal"><b>540</b><small>kcal</small></div>
+                <div className="mkcal"><b>554</b><small>kcal</small></div>
                 <div className="mprotein"><b>22g</b><small>protein</small></div>
                 <div className="mcarbs"><b>40g</b><small>carbs</small></div>
                 <div className="mfat"><b>34g</b><small>fat</small></div>
@@ -140,7 +131,7 @@ export default function Home() {
               <div className="mealpill">Balanced meal · debloat check included</div>
             </div>
             <span className="tag coral">Food scan</span>
-            <div className="float f3"><small>KCAL LEFT TODAY</small><b>1,813</b><span>Protein 60g</span></div>
+            <div className="float f3"><small>KCAL LEFT TODAY</small><b>1,813</b><span>Protein left today 118g</span></div>
           </div>
         </div>
       </section>
@@ -198,18 +189,7 @@ export default function Home() {
         <p className="eyebrow">Everything inside</p>
         <h2>All of MewMax, flashing in front of you</h2>
         <p className="sub narrow">Face, food, coach, routine, guides and community. One app, every weapon pointed at the same ascension.</p>
-        <div className="fgrid">
-          {features.map((f) => (
-            <Link key={f.title} className="fcard" href={f.href}>
-              <div className="fvisual shot">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={f.img} alt={`Real MewMax ${f.title} screenshot`} loading="lazy" />
-                <span className="fchip">{f.chip}</span>
-              </div>
-              <h3>{f.title}</h3><p>{f.text}</p>
-            </Link>
-          ))}
-        </div>
+        <FeatureCards />
         <StoreBadges />
       </section>
 
