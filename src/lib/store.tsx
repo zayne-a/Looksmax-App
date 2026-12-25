@@ -60,6 +60,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // homepage hydration path (2026-12-25 speed pass).
     let cancelled = false;
     let unsubscribe: (() => void) | null = null;
+    // Public pages do not need auth for first paint or navigation.
+    // App/admin surfaces hydrate immediately; marketing pages wait
+    // for idle so Supabase never competes with link clicks.
+    const path = window.location.pathname;
+    const urgent = ["/admin", "/portal", "/dashboard", "/coach", "/kv2"].some(
+      (prefix) => path === prefix || path.startsWith(`${prefix}/`)
+    );
+    let idleId: number | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const start = () => {
     void (async () => {
     const { getSupabase } = await import("./supabase");
     const { fetchProfile } = await import("./account");
@@ -91,8 +101,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     unsubscribe = () => sub.subscription.unsubscribe();
     })();
+    };
+    if (urgent) start();
+    else if (window.requestIdleCallback) {
+      idleId = window.requestIdleCallback(start, { timeout: 2000 });
+    } else {
+      timer = setTimeout(start, 1200);
+    }
     return () => {
       cancelled = true;
+      if (idleId !== null) window.cancelIdleCallback?.(idleId);
+      if (timer) clearTimeout(timer);
       unsubscribe?.();
     };
   }, []);

@@ -2,7 +2,60 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { useAppSettings } from "@/lib/use-settings";
+// Lite gate settings: only maintenance + announcement are needed
+// here. Importing the full settings module pulled deck/persuasion/
+// interface normalisers into every public page bundle.
+interface GateSettings {
+  maintenance: { on: boolean; message: string };
+  announcement: { on: boolean; text: string };
+}
+const GATE_DEFAULTS: GateSettings = {
+  maintenance: {
+    on: false,
+    message:
+      "Mewmax is briefly down for scheduled maintenance. We will be back shortly — your scans and plans are safe.",
+  },
+  announcement: { on: false, text: "" },
+};
+let gateCache: GateSettings | null = null;
+function useGateSettings(): GateSettings {
+  const [settings, setSettings] = useState<GateSettings>(
+    gateCache ?? GATE_DEFAULTS
+  );
+  useEffect(() => {
+    if (gateCache) return;
+    let live = true;
+    // Low priority: never compete with page assets/navigation.
+    fetch("/api/settings", { priority: "low" } as RequestInit)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!json || typeof json !== "object") return;
+        const j = json as Record<string, any>;
+        gateCache = {
+          maintenance: {
+            on: j.maintenance?.on === true,
+            message:
+              typeof j.maintenance?.message === "string"
+                ? j.maintenance.message.slice(0, 300)
+                : GATE_DEFAULTS.maintenance.message,
+          },
+          announcement: {
+            on: j.announcement?.on === true,
+            text:
+              typeof j.announcement?.text === "string"
+                ? j.announcement.text.slice(0, 300)
+                : "",
+          },
+        };
+        if (live) setSettings(gateCache);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return settings;
+}
 
 /**
  * AppSettingsGate — the web consumer of the maintenance +
@@ -37,7 +90,7 @@ function isExempt(pathname: string | null): boolean {
 
 export default function AppSettingsGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const settings = useAppSettings();
+  const settings = useGateSettings();
   const [isAdmin, setIsAdmin] = useState(false);
 
   // Only pay for the admin lookup while maintenance is actually on.

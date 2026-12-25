@@ -3,6 +3,8 @@ import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
 import { AppProvider } from "@/lib/store";
 import SiteChrome from "@/components/SiteChrome";
+import Navbar from "@/components/Navbar";
+import Footer from "@/components/Footer";
 import DeferredSupportChat from "@/components/DeferredSupportChat";
 import AppSettingsGate from "@/components/AppSettingsGate";
 import ThemeApplier from "@/components/ThemeApplier";
@@ -86,7 +88,7 @@ export default function RootLayout({
         <ThemeApplier />
         <AppProvider>
           <AppSettingsGate>
-            <SiteChrome>{children}</SiteChrome>
+            <SiteChrome navbar={<Navbar />} footer={<Footer />}>{children}</SiteChrome>
             <DeferredSupportChat />
           </AppSettingsGate>
         </AppProvider>

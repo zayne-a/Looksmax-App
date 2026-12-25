@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card, Eyebrow } from "@/components/ui";
-import { Reveal } from "@/components/motion";
+import { RevealLite as Reveal } from "@/components/RevealLite";
 import { GUIDES, getGuide } from "@/lib/guides";
 
 export function generateStaticParams() {

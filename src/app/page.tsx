@@ -2,7 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { IMAGES } from "@/lib/images";
 import { getAppSettings } from "@/lib/settings";
-import { Reveal } from "@/components/motion";
+import { RevealLite as Reveal } from "@/components/RevealLite";
 import FeatureRanking from "@/components/FeatureRanking";
 
 export const instant = false;

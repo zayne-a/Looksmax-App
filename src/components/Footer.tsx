@@ -25,7 +25,7 @@ function Col({ title, items }: { title: string; items: [string, string][] }) {
       <p className="text-[13px] font-bold uppercase tracking-wide text-gold">{title}</p>
       <ul className="mt-2.5 space-y-1.5 text-sm leading-snug text-muted">
         {items.map(([label, href]) => (
-          <li key={href}><Link href={href} className="transition hover:text-bone">{label}</Link></li>
+          <li key={href}><Link prefetch={false} href={href} className="transition hover:text-bone">{label}</Link></li>
         ))}
       </ul>
     </nav>
@@ -51,7 +51,7 @@ export default function Footer() {
         </div>
         <div className="mt-8 rounded-3xl border border-white/10 bg-ink-3/40 p-6 sm:p-8">
           <p className="font-display text-xl font-semibold">
-            <Link href="/learn" className="hover:text-gold">Learn the language</Link>
+            <Link prefetch={false} href="/learn" className="hover:text-gold">Learn the language</Link>
             <span className="ml-3 align-middle text-sm font-normal text-muted">PSL, structure, eyes, skin and every term in between.</span>
           </p>
           <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-8 md:grid-cols-3 xl:grid-cols-4">

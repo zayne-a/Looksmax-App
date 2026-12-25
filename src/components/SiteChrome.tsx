@@ -2,8 +2,6 @@
 
 import { useEffect, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
 
 /**
  * The app zone: /dashboard and /coach are the subscriber's app, not
@@ -22,7 +20,17 @@ export function isAppZone(pathname: string | null): boolean {
   );
 }
 
-export default function SiteChrome({ children }: { children: ReactNode }) {
+export default function SiteChrome({
+  children,
+  navbar,
+  footer,
+}: {
+  children: ReactNode;
+  /** Server-rendered slots: Navbar/Footer (and the Learn data
+   *  behind the footer) stay out of the client JS bundle. */
+  navbar: ReactNode;
+  footer: ReactNode;
+}) {
   const pathname = usePathname();
 
   // Inside the native shell the whole experience re-skins to the
@@ -45,9 +53,9 @@ export default function SiteChrome({ children }: { children: ReactNode }) {
   }
   return (
     <>
-      <Navbar />
+      {navbar}
       <main className="min-h-screen">{children}</main>
-      <Footer />
+      {footer}
     </>
   );
 }

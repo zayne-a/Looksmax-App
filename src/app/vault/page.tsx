@@ -24,7 +24,7 @@ export default function VaultIndex() {
       <h2 className="font-display mt-16 text-3xl font-semibold tracking-tight">Method guides</h2>
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {VAULT_ALL_GUIDES.map((g) => (
-          <Link key={g.slug} href={`/vault/guides/${g.slug}`} className="rounded-3xl border border-white/10 bg-ink-2 p-6 transition hover:border-gold/40">
+          <Link prefetch={false} key={g.slug} href={`/vault/guides/${g.slug}`} className="rounded-3xl border border-white/10 bg-ink-2 p-6 transition hover:border-gold/40">
             <p className="text-xs font-bold uppercase tracking-wide text-gold">{g.topic} · {g.readMins} min{g.warning ? " · safety first" : ""}</p>
             <h3 className="font-display mt-2 text-xl font-semibold">{g.title}</h3>
             <p className="mt-2 text-sm leading-relaxed text-muted">{g.blurb}</p>
@@ -46,7 +46,7 @@ export default function VaultIndex() {
             <h3 className="font-display text-2xl font-semibold capitalize">{topic.toLowerCase()} <span className="text-base font-normal text-muted">({items.length})</span></h3>
             <ul className="mt-4 grid gap-x-8 gap-y-1.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
               {items.map((x) => (
-                <li key={x.id}><Link href={`/vault/${x.id}`} className="text-muted transition hover:text-bone">{x.term}</Link></li>
+                <li key={x.id}><Link prefetch={false} href={`/vault/${x.id}`} className="text-muted transition hover:text-bone">{x.term}</Link></li>
               ))}
             </ul>
           </section>
