@@ -30,12 +30,13 @@ export function scoreTierLabel(score: number, gender: Gender): string {
   return "Sub-3";
 }
 
-/** Verdict label for a region card (EYES / MIDFACE / thirds). */
+/** Verdict label for a region/detail card. Harsh by design: a trait
+ *  only reads Excellent at a genuinely rare display score. */
 export function regionLabel(score: number): string {
-  if (score >= 7) return "Excellent";
-  if (score >= 6) return "Good";
+  if (score >= 6.7) return "Excellent";
+  if (score >= 5.5) return "Good";
   if (score >= 4) return "Average";
-  if (score >= 2) return "Below Avg";
+  if (score >= 3) return "Below Avg";
   return "Poor";
 }
 
@@ -44,12 +45,21 @@ export function barFraction(score: number): number {
   return Math.min(1, Math.max(0, (score - 1) / 7));
 }
 
-/** Bar / number colour for a 1–8 score. */
+/** Headline PSL/Potential bar colour for a 1–8 score. */
 export function barColor(score: number): string {
   if (score >= 7) return "#75fff1";
   if (score >= 6) return "#39FF14";
   if (score >= 4.5) return "#FFFF00";
   if (score >= 3) return "#FF8C00";
+  return "#FF0000";
+}
+
+/** Region/detail bar colour: average traits stay orange, green is
+ *  reserved for a clearly strong trait. */
+export function regionBarColor(score: number): string {
+  if (score >= 6.2) return "#39FF14";
+  if (score >= 5.2) return "#FFFF00";
+  if (score >= 4) return "#FF8C00";
   return "#FF0000";
 }
 

@@ -68,7 +68,7 @@ function piecewise(
   v: number
 ): number {
   const a = anchors;
-  if (v <= a[0][0]) return a[0][1];
+  if (!Number.isFinite(v) || v <= a[0][0]) return a[0][1];
   for (let i = 1; i < a.length; i++) {
     if (v <= a[i][0]) {
       const [x0, y0] = a[i - 1];
@@ -106,10 +106,48 @@ export function toDisplayScore(psl10: number): number {
   return piecewise(DISPLAY_ANCHORS, psl10);
 }
 
-/** Region / misc reads (/10, no tier ladder to align) -> 1–8 linear.
- *  Same formula as the native creatorTiers regionDisplayScore. */
+/**
+ * Geometry region/detail/misc display calibration, identical to the
+ * native creatorTiers anchors. Engine trait raws are closeness to an
+ * ideal band, not population percentiles, so saturated closeness must
+ * not display as 8 Excellent. Raw 55 is average, 68 is 4.6, 90 is
+ * 5.9, and 100 caps at 6.6. Display only: PSL and Potential do not move.
+ */
+const GEOMETRY_REGION_ANCHORS: [number, number][] = [
+  [0, 1],
+  [2, 2.2],
+  [3.5, 3.2],
+  [5.5, 4],
+  [6.8, 4.6],
+  [8, 5.3],
+  [9, 5.9],
+  [9.8, 6.5],
+  [10, 6.6],
+];
+
 export function regionDisplayScore(score10: number): number {
-  return round1(Math.min(8, Math.max(1, 1 + (score10 / 10) * 7)));
+  return piecewise(GEOMETRY_REGION_ANCHORS, score10);
+}
+
+/**
+ * AI region display calibration. AI raws already use a population
+ * scale, so they translate differently from geometry closeness while
+ * landing in the same harsh display language.
+ */
+const AI_REGION_ANCHORS: [number, number][] = [
+  [0, 1],
+  [25, 2.5],
+  [40, 3.6],
+  [50, 4.2],
+  [65, 5.2],
+  [75, 5.9],
+  [85, 6.7],
+  [95, 7.5],
+  [100, 7.8],
+];
+
+export function aiRegionDisplayScore(raw100: number): number {
+  return piecewise(AI_REGION_ANCHORS, raw100);
 }
 
 export interface ScoreCardView {

@@ -14,6 +14,7 @@ import { exportMp4Video } from "./video-export";
 import {
   barColor,
   barFraction,
+  regionBarColor,
   regionLabel,
   scoreTierLabel,
   type Gender,
@@ -61,6 +62,7 @@ function drawRatings(
     label: string;
     score: number;
     tier: string;
+    region?: boolean;
   }> = [
     { label: "PSL", score: s.psl, tier: scoreTierLabel(s.psl, s.gender) },
     {
@@ -68,17 +70,24 @@ function drawRatings(
       score: s.potential,
       tier: scoreTierLabel(s.potential, s.gender),
     },
-    { label: "EYES", score: s.eyes, tier: regionLabel(s.eyes) },
-    { label: "MIDFACE", score: s.midface, tier: regionLabel(s.midface) },
+    { label: "EYES", score: s.eyes, tier: regionLabel(s.eyes), region: true },
+    {
+      label: "MIDFACE",
+      score: s.midface,
+      tier: regionLabel(s.midface),
+      region: true,
+    },
     {
       label: "LOWER THIRD",
       score: s.lowerThird,
       tier: regionLabel(s.lowerThird),
+      region: true,
     },
     {
       label: "UPPER THIRD",
       score: s.upperThird,
       tier: regionLabel(s.upperThird),
+      region: true,
     },
   ];
   // Grid fills the frame like the reference: 74px outer margins,
@@ -94,7 +103,7 @@ function drawRatings(
       label: c.label,
       score: c.score,
       tier: c.tier,
-      color: barColor(c.score),
+      color: c.region ? regionBarColor(c.score) : barColor(c.score),
       fraction: barFraction(c.score),
       anim,
     });

@@ -29,11 +29,17 @@ import {
   tierForMeasurements,
 } from "../src/lib/psl.ts";
 import {
+  aiRegionDisplayScore,
   buildScoreView,
   regionDisplayScore,
   toDisplayScore,
 } from "../src/lib/score-view.ts";
-import { regionLabel, scoreTierLabel } from "../src/lib/creator-tiers.ts";
+import {
+  barColor,
+  regionBarColor,
+  regionLabel,
+  scoreTierLabel,
+} from "../src/lib/creator-tiers.ts";
 
 // ---------------------------------------------------------------------------
 // Synthetic landmark generator — builds a 478-point face whose measured
@@ -494,10 +500,35 @@ const SKIN_REFERENCE = {
     );
   }
   check(
-    "region display scale endpoints (0->1, 5->4.5, 10->8)",
-    regionDisplayScore(0) === 1 &&
-      regionDisplayScore(5) === 4.5 &&
-      regionDisplayScore(10) === 8
+    "harsh geometry region anchors (55->4, 68->4.6, 90->5.9, 100->6.6)",
+    regionDisplayScore(5.5) === 4 &&
+      regionDisplayScore(6.8) === 4.6 &&
+      regionDisplayScore(9) === 5.9 &&
+      regionDisplayScore(9.8) === 6.5 &&
+      regionDisplayScore(10) === 6.6
+  );
+  check(
+    "screenshot Eyes raws no longer read Excellent",
+    [9.857, 9.857, 9.714, 10, 10, 8.286]
+      .map((v) => regionDisplayScore(v))
+      .join(",") === "6.5,6.5,6.4,6.6,6.6,5.5"
+  );
+  check(
+    "harsh AI region anchors (50->4.2, 65->5.2, 85->6.7, 95->7.5)",
+    aiRegionDisplayScore(50) === 4.2 &&
+      aiRegionDisplayScore(65) === 5.2 &&
+      aiRegionDisplayScore(85) === 6.7 &&
+      aiRegionDisplayScore(95) === 7.5
+  );
+  check(
+    "harsh region labels and colours, headline colour untouched",
+    regionLabel(6.6) === "Good" &&
+      regionLabel(6.7) === "Excellent" &&
+      regionLabel(4.6) === "Average" &&
+      regionBarColor(4.6) === "#FF8C00" &&
+      regionBarColor(5.5) === "#FFFF00" &&
+      regionBarColor(6.5) === "#39FF14" &&
+      barColor(6) === "#39FF14"
   );
   {
     const r0 = regionScores(median)[0];
