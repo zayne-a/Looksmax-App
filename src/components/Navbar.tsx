@@ -4,10 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import ThemeToggle from "@/components/ThemeToggle";
 const links=[
- {href:"/how-the-scan-works",label:"The scan"},
  {href:"/guides",label:"Guides"},
  {href:"/blog",label:"Blog"},
  {href:"/calculators",label:"Toolbox"},
+ {href:"/faq",label:"FAQ"},
 ];
 const learnLinks=[
  {href:"/learn/psl-scale",label:"PSL scoring"},
@@ -18,12 +18,12 @@ const learnLinks=[
  {href:"/vault",label:"Vault glossary"},
 ];
 const mobileLinks=[
- {href:"/how-the-scan-works",label:"The scan"},
  {href:"/learn",label:"Learn PSL"},
  {href:"/vault",label:"Vault"},
  {href:"/guides",label:"Guides"},
  {href:"/blog",label:"Blog"},
  {href:"/calculators",label:"Toolbox"},
+ {href:"/faq",label:"FAQ"},
  {href:"/#creators",label:"Creators"},
 ];
 
@@ -49,7 +49,6 @@ export default function Navbar(){
    <div className="flex items-center justify-between gap-3 py-3">
     <Link href="/" className="flex items-center gap-2.5 font-display text-lg font-semibold tracking-tight sm:text-xl" aria-label="MewMax home">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/logo.svg" alt="" width={34} height={34} className="h-[34px] w-[34px] rounded-[9px]" /><span>Mew<span className="text-gold">Max</span></span></Link>
     <nav className="hidden items-center gap-5 text-sm font-medium text-muted lg:flex">
-     <Link href="/how-the-scan-works" className="transition hover:text-bone">The scan</Link>
      <span className="group relative">
       <Link href="/learn" className="font-bold text-gold transition hover:text-bone">Learn PSL</Link>
       <span className="invisible absolute left-1/2 top-full z-50 w-56 -translate-x-1/2 pt-3 opacity-0 transition group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
@@ -58,7 +57,7 @@ export default function Navbar(){
        </span>
       </span>
      </span>
-     {links.slice(1).map(l=>(<Link key={l.href} href={l.href} className="transition hover:text-bone">{l.label}</Link>))}
+     {links.map(l=>(<Link key={l.href} href={l.href} className="transition hover:text-bone">{l.label}</Link>))}
      <Link href="/#creators" className="transition hover:text-bone">Creators</Link>
     </nav>
     <div className="hidden items-center gap-3 text-sm font-medium text-muted lg:flex">

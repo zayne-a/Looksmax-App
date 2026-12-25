@@ -214,6 +214,7 @@ export default function Home() {
           <details><summary>How many languages is MewMax available in?</summary><p>MewMax is available in 28 languages. Pick yours in Settings and Max coach replies in your selected language.</p></details>
           <details><summary>Is this medical advice?</summary><p>No. Ratings are AI estimates and aesthetic guidance only, not medical advice.</p></details>
         </div>
+        <p className="sub narrow"><Link href="/faq">Read the full FAQ →</Link></p>
       </section>
 
       <section className="final">

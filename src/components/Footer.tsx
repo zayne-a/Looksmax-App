@@ -8,6 +8,7 @@ const product: [string, string][] = [
   ["Creator portal", "/portal"],
   ["Guides", "/guides"],
   ["Blog", "/blog"],
+  ["FAQ", "/faq"],
   ["Toolbox and calculators", "/calculators"],
   ["The Vault glossary", "/vault"],
   ["Learn PSL", "/learn"],
@@ -15,6 +16,7 @@ const product: [string, string][] = [
 const company: [string, string][] = [
   ["About", "/about"],
   ["Contact", "/contact"],
+  ["mewmaxapp@gmail.com", "mailto:mewmaxapp@gmail.com"],
 ];
 const legal: [string, string][] = [
   ["Privacy", "/privacy"],
