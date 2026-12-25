@@ -68,7 +68,7 @@ const websiteJsonLd = {
       name: "MewMax",
       url: `${SITE_URL}/`,
       logo: `${SITE_URL}/icon`,
-      sameAs: ["https://discord.gg/jgqW2257y"],
+      sameAs: ["https://discord.gg/HnRdpkwNQ2"],
     },
     {
       "@type": "WebSite",

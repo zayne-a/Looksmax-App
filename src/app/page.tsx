@@ -141,7 +141,7 @@ export default function Home() {
         <h2>MewMax Creator Program</h2>
         <p className="sub">Partner with us to promote MewMax on TikTok and Instagram and earn money based on your video views.</p>
         <div className="steps darksteps">
-          <div><div className="cicon"><DiscordIcon /></div><h3>1. Join Discord</h3><p>Join the MewMax Creator Discord to learn everything you need to get started</p><a className="discord" href="https://discord.gg/jgqW2257y">discord.gg/jgqW2257y →</a></div>
+          <div><div className="cicon"><DiscordIcon /></div><h3>1. Join Discord</h3><p>Join the MewMax Creator Discord to learn everything you need to get started</p><a className="discord" href="https://discord.gg/HnRdpkwNQ2">discord.gg/HnRdpkwNQ2 →</a></div>
           <div><div className="cicon"><VideoIcon /></div><h3>2. Create</h3><p>Make TikTok or Instagram videos promoting MewMax with our templates and examples</p></div>
           <div><div className="cicon"><UploadIcon /></div><h3>3. Submit</h3><p>Link your TikTok or Instagram and submit videos through our portal</p></div>
           <div><div className="cicon"><WalletIcon /></div><h3>4. Earn</h3><p>Get paid monthly based on your verified view counts</p></div>
