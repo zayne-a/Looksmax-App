@@ -38,7 +38,7 @@ export default function Footer() {
       <div className="mx-auto max-w-7xl px-5 py-12 sm:px-8">
         <div className="grid gap-10 rounded-3xl border border-white/10 bg-ink-3/40 p-6 sm:p-8 lg:grid-cols-[1.4fr_1fr_1fr]">
           <div>
-            <p className="font-display text-2xl font-semibold">Mew<span className="text-gold">Max</span></p>
+            <p className="flex items-center gap-3 font-display text-2xl font-semibold">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/logo.svg" alt="" width={40} height={40} className="h-10 w-10 rounded-[10px]" /><span>Mew<span className="text-gold">Max</span></span></p>
             <p className="mt-3 max-w-sm text-sm leading-relaxed text-muted">
               AI PSL score out of 8, specialised AI face analysis, and protocols built by your coach. Scanning lives in the app.
             </p>

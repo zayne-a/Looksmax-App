@@ -23,7 +23,7 @@ import {
 /**
  * Portal shell (2026-10-22): owns the portal's auth state. Logged
  * out, every /portal route shows the reference app's login wall
- * (logo, "Mewmax Creator Portal", one Discord button). Logged in, it
+ * (logo, "MewMax Creator Portal", one Discord button). Logged in, it
  * renders his layout: left sidebar with the eight sections in his
  * order, the Discord user chip + Sign Out pinned to the bottom.
  * First login creates the creator profile (see lib/portal).
@@ -220,14 +220,14 @@ function LoginWall() {
     <div className="flex min-h-screen flex-col items-center justify-center px-4 py-16">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/icon.png"
-        alt="Mewmax"
+        src="/logo.svg"
+        alt="MewMax"
         width={72}
         height={72}
         className="rounded-2xl"
       />
       <h1 className="mt-6 text-center font-display text-3xl font-extrabold tracking-tight text-bone">
-        Mewmax Creator Portal
+        MewMax Creator Portal
       </h1>
       <button
         type="button"
@@ -245,7 +245,7 @@ function LoginWall() {
         href="/"
         className="mt-10 text-sm font-semibold text-muted transition hover:text-[#5EEAD4]"
       >
-        ← Back to Mewmax
+        ← Back to MewMax
       </Link>
     </div>
   );
@@ -370,8 +370,8 @@ export default function PortalShell({ children }: { children: ReactNode }) {
       <div className="flex min-h-screen flex-col items-center justify-center px-4 text-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/icon.png"
-          alt="Mewmax"
+          src="/logo.svg"
+          alt="MewMax"
           width={72}
           height={72}
           className="rounded-2xl"
@@ -383,7 +383,7 @@ export default function PortalShell({ children }: { children: ReactNode }) {
           You&apos;re signed in with email right now. Creators enter the
           portal with Discord — verification and payout notices live
           there. Continuing signs this browser out of your email session
-          (your Mewmax account and its data are untouched) and opens
+          (your MewMax account and its data are untouched) and opens
           Discord sign-in.
         </p>
         <button
@@ -481,14 +481,14 @@ export default function PortalShell({ children }: { children: ReactNode }) {
           </button>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/icon.png"
+            src="/logo.svg"
             alt=""
             width={30}
             height={30}
             className="rounded-lg"
           />
           <span className="font-display text-base font-extrabold tracking-tight text-bone">
-            Mewmax Creator Portal
+            MewMax Creator Portal
           </span>
         </header>
 
@@ -512,14 +512,14 @@ export default function PortalShell({ children }: { children: ReactNode }) {
             <div className="flex items-center gap-3 px-5 py-4">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/icon.png"
+                src="/logo.svg"
                 alt=""
                 width={32}
                 height={32}
                 className="rounded-lg"
               />
               <span className="min-w-0 flex-1 truncate font-display text-base font-extrabold tracking-tight text-bone">
-                Mewmax Creator Portal
+                MewMax Creator Portal
               </span>
               <button
                 type="button"

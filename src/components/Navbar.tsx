@@ -17,7 +17,7 @@ export default function Navbar(){
  return(<header className="sticky top-0 z-50 border-b border-white/10 bg-ink/90 backdrop-blur-xl">
   <div className="mx-auto max-w-7xl px-5 sm:px-8">
    <div className="flex items-center justify-between gap-4 py-4">
-    <Link href="/" className="font-display text-xl font-semibold tracking-tight" aria-label="MewMax home">Mew<span className="text-gold">Max</span></Link>
+    <Link href="/" className="flex items-center gap-2.5 font-display text-xl font-semibold tracking-tight" aria-label="MewMax home">{/* eslint-disable-next-line @next/next/no-img-element */}<img src="/logo.svg" alt="" width={34} height={34} className="h-[34px] w-[34px] rounded-[9px]" /><span>Mew<span className="text-gold">Max</span></span></Link>
     <nav className="hidden items-center gap-7 text-sm font-medium text-muted lg:flex">
      <Link href="/how-the-scan-works" className="transition hover:text-bone">The scan</Link>
      <span className="group relative">

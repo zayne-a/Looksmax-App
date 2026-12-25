@@ -224,7 +224,11 @@ function ControlCentre({ token }: { token: string }) {
     <div style={{ background: C.bg, color: C.text, minHeight: "100vh",
       fontFamily: "Inter, system-ui, sans-serif" }}>
       <div style={{ maxWidth: 1220, margin: "0 auto", padding: "26px 16px 70px" }}>
-        <div style={{ ...label, color: C.mint }}>MewMax · Admin · Control centre</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, ...label, color: C.mint }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.svg" alt="" width={34} height={34} style={{ width: 34, height: 34, borderRadius: 9 }} />
+          <span>MewMax · Admin · Control centre</span>
+        </div>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "end" }}>
           <div>
             <h1 style={{ fontSize: 40, margin: "8px 0 4px", letterSpacing: -0.5 }}>Growth command</h1>

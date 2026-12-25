@@ -17,14 +17,22 @@ export default function manifest(): MetadataRoute.Manifest {
         type: "image/svg+xml",
       },
       {
-        src: "/icon.png",
+        src: "/icon",
         sizes: "512x512",
         type: "image/png",
+        purpose: "any",
       },
       {
-        src: "/apple-icon.png",
+        src: "/icon-maskable.svg",
+        sizes: "any",
+        type: "image/svg+xml",
+        purpose: "maskable",
+      },
+      {
+        src: "/apple-icon",
         sizes: "180x180",
         type: "image/png",
+        purpose: "any",
       },
     ],
   };

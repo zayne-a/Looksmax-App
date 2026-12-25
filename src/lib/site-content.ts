@@ -45,7 +45,7 @@ export const RESERVED_SLUGS = new Set([
   "kv2", "learn", "login", "paywall", "plan", "portal", "pricing",
   "privacy", "quiz", "reset-password", "scan", "signup", "start",
   "terms", "toolbox", "vault", "why-ascend", "why-us", "worth-it",
-  "favicon.ico", "icon.png", "apple-icon.png", "manifest.webmanifest",
+  "icon.svg", "logo.svg", "manifest.webmanifest",
   "robots.txt", "sitemap.xml", "opengraph-image.png", "twitter-image.png",
   "_next", "www", "ad", "api.mewmax.xyz",
 ]);

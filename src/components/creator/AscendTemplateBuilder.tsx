@@ -58,7 +58,7 @@ export default function AscendTemplateBuilder() {
   });
 
   useEffect(() => {
-    loadImage("/icon.png").then(setLogo).catch(() => {});
+    loadImage("/logo.svg").then(setLogo).catch(() => {});
   }, []);
 
   useEffect(() => {

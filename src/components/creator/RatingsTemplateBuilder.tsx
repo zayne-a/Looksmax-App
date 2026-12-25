@@ -130,7 +130,7 @@ export default function RatingsTemplateBuilder() {
   });
 
   useEffect(() => {
-    loadImage("/icon.png").then(setLogo).catch(() => {});
+    loadImage("/logo.svg").then(setLogo).catch(() => {});
   }, []);
 
   const state: RatingsState = {

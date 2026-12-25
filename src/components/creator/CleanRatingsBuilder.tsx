@@ -105,7 +105,7 @@ export default function CleanRatingsBuilder() {
   });
 
   useEffect(() => {
-    loadImage("/icon.png").then(setLogo).catch(() => {});
+    loadImage("/logo.svg").then(setLogo).catch(() => {});
   }, []);
 
   const state: CleanState = { logo, img, t, gender, psl, potential };
