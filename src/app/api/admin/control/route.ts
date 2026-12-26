@@ -2,7 +2,7 @@ import { cloudflareReadiness } from "@/lib/cloudflare-edge";
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { requireAdmin, type AdminClient } from "@/lib/admin-api";
-import { THEME_PRESETS, resolveThemeConfig, themeById } from "@/lib/themes";
+import { THEME_PRESETS, nextThemeConfig, resolveThemeConfig, type ThemeAction } from "@/lib/themes";
 import { adminHostEnforced, allowedAdminHosts } from "@/lib/admin-host";
 import {
   resolveEngineConfig,
@@ -242,8 +242,7 @@ export async function GET(req: Request) {
     theme: {
       active: resolveThemeConfig(settingsMap.site_theme ?? null),
       presets: THEME_PRESETS.map((t) => ({
-        id: t.id, name: t.name, mood: t.mood,
-        swatches: [t.vars["--color-ink"], t.vars["--color-ink-3"], t.vars["--color-gold"], t.vars["--color-bone"]],
+        id: t.id, name: t.name, mood: t.mood, traits: t.traits,
       })),
     },
     settings: {
@@ -339,19 +338,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, engineConfig: next });
   }
 
-  if (action === "setTheme") {
-    const preset = themeById(body.preset);
-    if (body.preset !== undefined && body.preset !== preset.id)
-      return NextResponse.json({ error: "Unknown theme preset" }, { status: 400 });
+  if (action === "setTheme" || action === "rollbackTheme") {
     const { data: currentRow } = await auth.admin
       .from("app_settings").select("value").eq("key", "site_theme").maybeSingle();
     const current = resolveThemeConfig(currentRow?.value ?? null);
-    const next = {
-      preset: typeof body.preset === "string" ? preset.id : current.preset,
-      version: current.version + 1,
-      primary: body.primary === "light" || body.primary === "dark" ? body.primary : current.primary,
-      toggleEnabled: typeof body.toggleEnabled === "boolean" ? body.toggleEnabled : current.toggleEnabled,
-    };
+    const themeAction: ThemeAction =
+      action === "rollbackTheme"
+        ? { type: "rollback" }
+        : body.preset !== undefined
+          ? { type: "apply", preset: body.preset }
+          : body.primary !== undefined
+            ? { type: "setPrimary", primary: body.primary }
+            : { type: "setToggle", toggleEnabled: body.toggleEnabled };
+    const next = nextThemeConfig(current, themeAction);
+    if (!next)
+      return NextResponse.json({ error: "Unknown theme" }, { status: 400 });
     const { data: caller } = await auth.admin
       .from("profiles").select("email").eq("id", auth.userId).single();
     const { error } = await auth.admin.from("app_settings").upsert(
