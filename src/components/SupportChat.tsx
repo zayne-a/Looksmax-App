@@ -141,7 +141,8 @@ const isLabel = (label: string) =>
 
 const LABEL_CLS = "font-semibold uppercase tracking-wide text-[#b9f4cd]";
 
-function renderRichText(text: string): ReactNode {
+function renderRichText(rawText: string): ReactNode {
+  const text = rawText.replace(/\s*[\u2014\u2013]\s*/g, ", ");
   try {
     return text.split("\n").map((line, i) => {
       if (line.trim() === "") {
