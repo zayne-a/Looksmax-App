@@ -3,7 +3,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  title: "Creator Tools — MewMax",
+  title: "MewMax Creator Program and Tools — Earn with Looksmaxxing Content",
+  alternates: { canonical: "/creator" },
   description:
     "Free creator templates: the Ascend countdown card, the cleaner ratings card and the full ratings card, in MewMax black and mint.",
 };

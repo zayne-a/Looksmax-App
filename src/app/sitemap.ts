@@ -7,7 +7,7 @@ import { BLOG_POSTS } from "@/lib/blog";
 export default function sitemap(): MetadataRoute.Sitemap {
  const core=["","/how-the-scan-works","/learn","/vault","/guides","/calculators","/creator","/blog","/faq","/about","/contact","/privacy","/terms","/cookies"];
  return [
-  ...core.map(p=>({url:`${BASE}${p}`,changeFrequency:"weekly" as const,priority:p===""?1:0.8})),
+  ...core.map(p=>({url:`${BASE}${p}`,lastModified:"2026-12-26",changeFrequency:"weekly" as const,priority:p===""?1:0.8})),
   ...BLOG_POSTS.map(p=>({url:`${BASE}/blog/${p.slug}`,lastModified:p.updated??p.date,changeFrequency:"monthly" as const,priority:0.8})),
   ...GUIDES.map(g=>({url:`${BASE}/guides/${g.slug}`,changeFrequency:"monthly" as const,priority:0.7})),
   ...LEARN.map(x=>({url:`${BASE}/learn/${x.slug}`,changeFrequency:"monthly" as const,priority:0.7})),

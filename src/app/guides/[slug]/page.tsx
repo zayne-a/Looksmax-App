@@ -17,7 +17,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const guide = getGuide(slug);
   if (!guide) return { title: "Guide — MewMax" };
-  return { title: `${guide.title} — MewMax Guides`, description: guide.blurb };
+  return { title: `${guide.title} — MewMax Guides`, description: guide.blurb, alternates: { canonical: `/guides/${guide.slug}` }, openGraph: { title: guide.title, description: guide.blurb, url: `/guides/${guide.slug}`, type: "article" } };
 }
 
 export default async function GuidePage({

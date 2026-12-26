@@ -5,7 +5,8 @@ import { RevealLite as Reveal } from "@/components/RevealLite";
 import { GUIDES, GUIDE_CATEGORIES } from "@/lib/guides";
 
 export const metadata = {
-  title: "Guides — MewMax",
+  title: "Looksmaxxing Guides: Skin, Jaw, Hair and Debloat — MewMax",
+  alternates: { canonical: "/guides" },
   description:
     "The clear, general advice library: skincare, hair, jawline, posture, sleep, nutrition, gym and style — no fluff, no miracle claims.",
 };
