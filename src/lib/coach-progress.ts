@@ -58,6 +58,14 @@ export interface CoachSnapshot {
   tasks: CoachSnapshotTask[];
   waterMl: number | null;
   coachProfile?: string;
+  planJob?: {
+    status: "queued" | "running" | "succeeded" | "failed";
+    intakeStatus: string;
+    intentKind: string;
+    startedAt: string;
+    updatedAt: string;
+    queuedOffline: boolean;
+  } | null;
   meal: MealDaySummary | null;
   targets: {
     kcal: number | null;
@@ -125,6 +133,19 @@ export function parseCoachSnapshot(raw: unknown): CoachSnapshot | null {
     meal: mealRaw && mealRaw.meals >= 1 ? mealRaw : null,
     targets,
     coachProfile: typeof o.coachProfile === "string" ? o.coachProfile.replace(/\b\d+(?:\.\d+)?\s*\/\s*100\b/g, "").slice(0, 8000) || undefined : undefined,
+    planJob: (() => {
+      const j = typeof o.planJob === "object" && o.planJob !== null ? o.planJob as Record<string, unknown> : null;
+      if (!j || !["queued","running","succeeded","failed"].includes(String(j.status))) return null;
+      const iso = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : "";
+      return {
+        status: j.status as "queued" | "running" | "succeeded" | "failed",
+        intakeStatus: cleanText(j.intakeStatus, 32),
+        intentKind: cleanText(j.intentKind, 32),
+        startedAt: iso(j.startedAt),
+        updatedAt: iso(j.updatedAt),
+        queuedOffline: j.queuedOffline === true,
+      };
+    })(),
   };
 }
 
@@ -371,11 +392,24 @@ export function buildCoachProgressRecord(input: CoachProgressInput): string {
             meal: directSnapshot?.meal ?? persistedSnapshot.meal,
             targets: directSnapshot?.targets ?? persistedSnapshot.targets,
             coachProfile: directSnapshot?.coachProfile,
+            planJob: directSnapshot?.planJob,
           }
         : directSnapshot;
   lines.push(
     `- Current local date: ${todayKey}${snapshot?.timezone ? ` (${snapshot.timezone})` : ""}.`
   );
+
+  const job = snapshot?.planJob;
+  if (job) {
+    const firstPlan = job.intakeStatus === "building" || job.intakeStatus === "audit_ready";
+    if (job.status === "queued" || job.status === "running") {
+      lines.push(`- PLAN JOB STATUS: ${job.queuedOffline ? "QUEUED OFFLINE" : "BUILDING NOW"}${job.startedAt ? `, started ${job.startedAt}` : ""}. Intake status ${job.intakeStatus || "unknown"}. ${firstPlan ? "This is the first personal plan. Any older plan and its tasks are NOT final and must never be described as built or locked." : "The current plan stays until the replacement is ready."} Coach will message when it is ready. Never invent a percent or stage.`);
+    } else if (job.status === "succeeded") {
+      lines.push(`- PLAN JOB STATUS: BUILT${job.updatedAt ? `, finished ${job.updatedAt}` : ""}. Intake status ${job.intakeStatus || "unknown"}.`);
+    } else {
+      lines.push(`- PLAN JOB STATUS: FAILED${job.updatedAt ? ` at ${job.updatedAt}` : ""}. Intake status ${job.intakeStatus || "unknown"}. Say it needs another try. Never claim the new plan is built.`);
+    }
+  }
 
   // Scans: latest dated, compared with the previous dated scan.
   const reads = input.scans
@@ -520,5 +554,6 @@ export const COACH_PROGRESS_RULES = `REAL PROGRESS RULES (override any demo or h
 - When progress or the plan comes up, use the REAL PROGRESS RECORD: latest scan date with PSL and Potential, the previous scan date and the exact change when one exists, and today's ticked count.
 - Name the real unticked tasks from the record when today, the plan or progress is discussed. Never substitute generic non-negotiables or invented tasks for the named unticked list.
 - Task totals are exact only when the record gives a ticked count from a complete routine snapshot, direct or persisted for that day. A PARTIAL stored tick log has no total: never say only N tasks, N unticked, or N left from recorded names, and never present recorded unticked names as the whole remaining list. Say the full live list is in Routine.
+- Plan job truth overrides old plan rows: if PLAN JOB STATUS says BUILDING NOW or QUEUED OFFLINE, answer that it is building or queued, old plan is not final for a first personal plan, and you will message when ready. Never say built, locked or active for that new plan. If FAILED, say it needs another try. If BUILT, say built.
 - Meal and water worth comes from the logged record only: calories, protein, carbs, fat, sodium, fibre and water as logged, against targets only when the record shows targets. A partial meal log is partial, never under-eating.`;
 
