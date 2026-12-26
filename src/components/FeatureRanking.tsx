@@ -12,6 +12,25 @@ const ROWS: [string, string, string, string, string, string][] = [
   ["Supporting", "Symmetry and presentation", "Left-right balance, expression, grooming and overall polish", "Gross asymmetry and poor presentation drag down stronger features", "Posture, sleep side, grooming and consistent daily presentation", "/learn/symmetry"],
 ];
 
+const featureLinkClassName =
+  "group inline rounded-sm underline decoration-gold/70 decoration-2 underline-offset-4 transition-colors hover:text-gold hover:decoration-gold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold";
+
+function FeatureLink({ href, feature }: { href: string; feature: string }) {
+  const words = feature.split(" ");
+  const lastWord = words.pop();
+  return (
+    <Link href={href} className={featureLinkClassName}>
+      {words.length > 0 ? `${words.join(" ")} ` : null}
+      <span className="whitespace-nowrap">
+        {lastWord}
+        <span aria-hidden="true" className="ml-1 inline-block text-gold transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+          ↗
+        </span>
+      </span>
+    </Link>
+  );
+}
+
 export default function FeatureRanking() {
   return (
     <div>
@@ -28,7 +47,7 @@ export default function FeatureRanking() {
             {ROWS.map(([tier, feature, reads, why, lever, href]) => (
               <tr key={feature} className="border-t border-white/10 align-top">
                 <td className="px-5 py-4"><span className="rounded-full border border-gold/40 px-2.5 py-1 text-xs font-bold text-gold">{tier}</span></td>
-                <td className="px-5 py-4 font-semibold text-bone"><Link href={href} className="underline-offset-4 hover:text-gold hover:underline">{feature}</Link></td>
+                <td className="px-5 py-4 font-semibold text-bone"><FeatureLink href={href} feature={feature} /></td>
                 <td className="px-5 py-4 leading-relaxed text-muted">{reads}</td>
                 <td className="px-5 py-4 leading-relaxed text-muted">{why}</td>
                 <td className="px-5 py-4 leading-relaxed text-muted">{lever}</td>
@@ -41,7 +60,7 @@ export default function FeatureRanking() {
         {ROWS.map(([tier, feature, reads, why, lever, href]) => (
           <article key={feature} className="rounded-3xl border border-white/10 bg-ink-2 p-5">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="font-display text-lg font-semibold"><Link href={href} className="hover:text-gold">{feature}</Link></h3>
+              <h3 className="font-display text-lg font-semibold"><FeatureLink href={href} feature={feature} /></h3>
               <span className="shrink-0 rounded-full border border-gold/40 px-2.5 py-1 text-xs font-bold text-gold">{tier}</span>
             </div>
             <p className="mt-3 text-sm leading-relaxed text-muted"><strong className="text-bone">AI reads:</strong> {reads}</p>
