@@ -3,7 +3,7 @@ import Link from "next/link";
 import { SITE_URL } from "@/lib/site-url";
 
 export const metadata: Metadata = {
-  title: "FAQ — MewMax PSL, meal scanning, coach, pricing and privacy",
+  title: "FAQ: MewMax PSL, meal scanning, coach, pricing and privacy",
   description:
     "Detailed MewMax answers: the PSL score out of 8, Potential, AI meal scanning and macros, the personalised coach and daily routine, community, Pro pricing and billing, privacy, 28 languages and creator earning.",
   alternates: { canonical: "/faq" },
@@ -120,8 +120,24 @@ const SECTIONS: Section[] = [
         a: "Everything the system knows: your scan and its reasons, your quiz answers, your logged meals and macros, sodium, protein and water, your routine adherence, your check-ins and your conversation with the coach. The free review names your real weakest fixable cause and strongest asset from your own scan. It is not the same prefilled text shown to everybody.",
       },
       {
+        q: "What happens after I buy Pro?",
+        a: "Coach asks a detailed grouped intake covering your goal, skin, hair, body, current products, allergies, medications, food, budget, training, injuries, sleep, schedule, style, barriers and notification preference. Your scan and quiz answers are prefilled where possible. Coach then shows a final audit for you to confirm or edit before building your first personal plan in the background. You can leave the app freely. You will get a notification when your plan is ready.",
+      },
+      {
+        q: "How does Coach design my plan?",
+        a: "Coach uses your scan, confirmed intake, product shelf audit, meals, ticks, sleep, skin reaction, schedule and progress. Stable anchors stay in place. Rotating tasks adapt to your real day, and Routine explains why today changed. Allergies, medications, injuries, budget and things you said you do not want are treated as limits, not ignored for a generic template.",
+      },
+      {
+        q: "What does Coach remember?",
+        a: "Personal Coach remembers you, with editable records you control. Your answers live in Your Coach Profile inside Coach. The same record is visible to you and Coach, with updated time and change history. There are no hidden profile facts.",
+      },
+      {
+        q: "Can I edit or delete my Coach answers?",
+        a: "Yes. Edit answers anytime in Your Coach Profile. Coach context updates immediately and Coach audits the change. Your plan or meals change only through a clear rebuild or the next daily build, never silently. Sensitive answers can be deleted.",
+      },
+      {
         q: "Is the Pro plan personalised or a template?",
-        a: "When you buy Pro, the coach designs your plan from your scan, your answers, your real logged meals and how you have actually followed the routine so far. Two different faces with different levers, budgets and schedules get two different plans. If your inputs change, the plan is redesigned from the new context rather than serving a stale template.",
+        a: "After the detailed intake and your confirmed Coach audit, Coach designs your plan from your scan, products, allergies, medications, food, budget, training, injuries, sleep, schedule, meals and adherence. Two different people get two different plans. Edits update Coach context immediately, then plan changes happen through a clear rebuild or the next daily build.",
       },
       {
         q: "Is the daily routine pregenerated for the week?",
@@ -179,7 +195,7 @@ const SECTIONS: Section[] = [
       },
       {
         q: "What does Pro unlock?",
-        a: "Pro unlocks the full face analysis behind your score, region breakdowns, your biggest lever, AI meal tracking with the debloat check, the personalised coach, your fresh daily routine, protocols and scan history. The free PSL score stays true either way; Pro buys depth and the daily system, never a higher number.",
+        a: "Pro unlocks the full face analysis behind your score, region breakdowns, detailed Coach intake, product shelf audit, AI meal tracking, one personal plan each day, protocols and scan history. Personal Coach remembers you, with editable records you control in Your Coach Profile. The free PSL score stays true either way; Pro buys depth and the daily system, never a higher number.",
       },
       {
         q: "How does billing work?",

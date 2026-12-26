@@ -3,6 +3,7 @@ import { SITE_URL, SITE_HOST } from "@/lib/site-url";
 import { serviceClient } from "@/lib/admin-api";
 import { getAppSettings } from "@/lib/settings";
 import { COACH_VOICE, SUPPORT_VOICE, COACH_LAYER, languageDirective } from "@/lib/max-voice";
+import { coachReplyStyleInstruction, loadCoachProfileSummary } from "@/lib/coach-profile";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
 import { parseKeyPool } from "@/lib/gemini-hedge";
 import {
@@ -970,6 +971,11 @@ async function buildCoachContext(
       "No scan or plan on file: coach them to step one — the free scan, then their plan — without inventing any number."
     );
   }
+  const coachProfile = snapshot?.coachProfile || (await loadCoachProfileSummary(admin, userId));
+  if (coachProfile) {
+    lines.push("- Your Coach Profile, shared and editable by the user. Use these exact answers and respect limits:");
+    lines.push(coachProfile);
+  }
   return lines.join("\n");
 }
 
@@ -1081,8 +1087,9 @@ async function handleCoach(
   // CONTEXT — the coach answers app questions from it and
   // personal questions from CONTEXT. Non-app callers keep the
   // original coach prompt.
+  const styleInstruction = coachReplyStyleInstruction(message);
   const coachSystem = isApp
-    ? `${COACH_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}${
+    ? `${COACH_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}\n\n${styleInstruction}${
         methodsBlock ? `\n\n${methodsBlock}` : ""
       }\n\n${appKnowledge(pricing, trialDays, "coach")}${
         context ? `\n\n${context}` : ""
@@ -1090,7 +1097,7 @@ async function handleCoach(
         "MewMax",
         "MewMax"
       )
-    : `${COACH_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}${
+    : `${COACH_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}\n\n${styleInstruction}${
         methodsBlock ? `\n\n${methodsBlock}` : ""
       }${context ? `\n\n${context}` : ""}${
         replyLanguage ? languageDirective(replyLanguage) : ""

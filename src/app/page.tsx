@@ -178,12 +178,16 @@ export default function Home() {
         <p className="sub narrow">Face apps stop at your face. Food apps stop at your plate. MewMax joins both, then turns them into one daily plan.</p>
         <div className="compare">
           <div className="crow head"><span /><span>Face only app</span><span>Food only app</span><span className="us">MewMax</span></div>
-          <div className="crow"><span>PSL face scan and Potential</span><span className="yes">✓</span><span className="no">✕</span><span className="yes us">✓</span></div>
-          <div className="crow"><span>Food scan, calories and macros</span><span className="no">✕</span><span className="yes">✓</span><span className="yes us">✓</span></div>
-          <div className="crow"><span>Daily plan, routine and coach</span><span>Partial</span><span>Partial</span><span className="yes us">✓ Both</span></div>
-          <div className="crow"><span>Guides, Learn and Vault</span><span className="no">✕</span><span className="no">✕</span><span className="yes us">✓</span></div>
-          <div className="crow price"><span>Price</span><span>One subscription<br />for face only</span><span>Another subscription<br />for food only</span><span className="us"><b>$29.99 / year</b><br />both scans, one app<br /><small>Monthly $4.99. Local pricing in app.</small></span></div>
+          <div className="crow"><span className="feature">PSL face scan and Potential</span><span data-label="Face only" className="yes">✓</span><span data-label="Food only" className="no">✕</span><span data-label="MewMax" className="yes us">✓</span></div>
+          <div className="crow"><span className="feature">Food scan, calories and macros</span><span data-label="Face only" className="no">✕</span><span data-label="Food only" className="yes">✓</span><span data-label="MewMax" className="yes us">✓</span></div>
+          <div className="crow"><span className="feature">Daily plan, routine and coach</span><span data-label="Face only">Partial</span><span data-label="Food only">Partial</span><span data-label="MewMax" className="yes us">✓ Both</span></div>
+          <div className="crow"><span className="feature">Coach remembers your answers, editable by you</span><span data-label="Face only">Not shown</span><span data-label="Food only">Not shown</span><span data-label="MewMax" className="yes us">✓</span></div>
+          <div className="crow"><span className="feature">Guides, Learn and Vault</span><span data-label="Face only" className="no">✕</span><span data-label="Food only" className="no">✕</span><span data-label="MewMax" className="yes us">✓</span></div>
+          <div className="crow price"><span className="feature">Monthly</span><span data-label="Face only"><b>$9.99 / month</b><br />commonly</span><span data-label="Food only"><b>$9.99 / month</b><br />commonly</span><span data-label="MewMax" className="us"><b>$4.99 / month</b><br />both scans, Coach and editable memory</span></div>
+          <div className="crow price"><span className="feature">Yearly</span><span data-label="Face only">Yearly offers<br /><b>$19.99 to $29.99</b></span><span data-label="Food only">Yearly offers<br /><b>$19.99 to $39.99</b><br />commonly $29.99</span><span data-label="MewMax" className="us"><b>$29.99 / year</b><br />both scans, daily plan, Coach and editable memory</span></div>
+          <div className="crow"><span className="feature">Free before paying</span><span data-label="Face only">Free download. Full analysis requires subscription.</span><span data-label="Food only">Free download. Food scan results require subscription.</span><span data-label="MewMax" className="us">Free true PSL and Potential, Coach review naming your real cause, Guides, Learn and Vault.</span></div>
         </div>
+        <p className="compare-note">Two separate apps commonly cost $19.98 a month or $49.98 a year, using the lowest listed face yearly offer plus the common food yearly price. US App Store offers checked 26 Dec 2026. Prices vary by offer and region. Local pricing in app.</p>
       </section>
 
       <section className="featuresec">

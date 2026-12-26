@@ -362,6 +362,7 @@ interface DayContextInput {
    *  from targets/protocols only, never invented food. */
   meals: MealDaySummary[];
   coachSteer: string | null;
+  coachProfile: string | null;
 }
 
 /** One protocol-pool entry (mode "daily" only) — the client's
@@ -478,7 +479,8 @@ function buildUserText(
   quiz: Record<string, unknown> | null,
   steer: string | null,
   planLanguage: string | null,
-  context?: { meals: MealDaySummary[]; adherenceOverall: number | null } | null
+  context?: { meals: MealDaySummary[]; adherenceOverall: number | null } | null,
+  coachProfile?: string | null
 ): string {
   const scores = signalScores(blend);
   const lines: string[] = [
@@ -515,6 +517,9 @@ function buildUserText(
   }
   if (context && context.adherenceOverall !== null) {
     lines.push("", `ROUTINE ADHERENCE (last 7 days): ${Math.round(context.adherenceOverall * 100)}% of days had any task done. Low adherence means fewer, easier, shorter tasks; high adherence can carry more.`);
+  }
+  if (coachProfile) {
+    lines.push("", "YOUR COACH PROFILE, shared and editable by the user. Respect allergies, medications, injuries, budget, dislikes, products and schedule exactly:", coachProfile);
   }
   if (steer) {
     // Slice 4 — Coach customise: the user steered this rebuild
@@ -653,6 +658,10 @@ export function buildDailyUserText(
       lines.push(
         `- COACH CONVERSATION: the user told the Coach: "${day.coachSteer}". Today's routine MUST honour this constraint/preference/progress.`
       );
+    }
+    if (day.coachProfile) {
+      lines.push("- YOUR COACH PROFILE, shared and editable by the user. Respect allergies, medications, injuries, budget, dislikes, products and schedule exactly:");
+      lines.push(day.coachProfile);
     }
     if (day.meals.length > 0) {
       lines.push(
@@ -1426,6 +1435,7 @@ function parseDayContext(raw: unknown): DayContextInput | null {
     auditMissedBySection: auditMissed,
     meals,
     coachSteer: str(d.coachSteer, 200),
+    coachProfile: str(d.coachProfile, 8000),
   };
 }
 
@@ -1536,6 +1546,10 @@ export async function POST(req: NextRequest) {
     typeof b.steer === "string" && b.steer.trim().length > 0
       ? b.steer.trim().slice(0, 200)
       : null;
+  const coachProfile =
+    typeof b.coachProfile === "string" && b.coachProfile.trim().length > 0
+      ? b.coachProfile.trim().slice(0, 8000)
+      : null;
   // The design language (whitelisted; null = English).
   const planLanguage = sanitisePlanLanguage(b.language);
   // DAILY MODE (the nightly build): mode "daily" designs
@@ -1589,7 +1603,7 @@ export async function POST(req: NextRequest) {
         protocols,
         planLanguage
       )
-    : buildUserText(blend, geometry, quiz, steer, planLanguage, planContext);
+    : buildUserText(blend, geometry, quiz, steer, planLanguage, planContext, coachProfile);
   const now = Date.now();
   const keyOrder = orderedKeyIndexes(keys.length, now);
 

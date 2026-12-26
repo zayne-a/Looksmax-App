@@ -57,6 +57,7 @@ export interface CoachSnapshot {
   timezone: string;
   tasks: CoachSnapshotTask[];
   waterMl: number | null;
+  coachProfile?: string;
   meal: MealDaySummary | null;
   targets: {
     kcal: number | null;
@@ -123,6 +124,7 @@ export function parseCoachSnapshot(raw: unknown): CoachSnapshot | null {
     waterMl: water === null ? null : Math.round(clamp(water, 0, 10000)),
     meal: mealRaw && mealRaw.meals >= 1 ? mealRaw : null,
     targets,
+    coachProfile: typeof o.coachProfile === "string" ? o.coachProfile.replace(/\b\d+(?:\.\d+)?\s*\/\s*100\b/g, "").slice(0, 8000) || undefined : undefined,
   };
 }
 
@@ -368,6 +370,7 @@ export function buildCoachProgressRecord(input: CoachProgressInput): string {
             waterMl: directSnapshot?.waterMl ?? persistedSnapshot.waterMl,
             meal: directSnapshot?.meal ?? persistedSnapshot.meal,
             targets: directSnapshot?.targets ?? persistedSnapshot.targets,
+            coachProfile: directSnapshot?.coachProfile,
           }
         : directSnapshot;
   lines.push(
@@ -503,6 +506,11 @@ export function buildCoachProgressRecord(input: CoachProgressInput): string {
     );
   }
 
+  if (snapshot?.coachProfile) {
+    lines.push("- Your Coach Profile, shared and editable by the user. Use these exact answers, respect limits, and never claim hidden facts:");
+    lines.push(snapshot.coachProfile);
+  }
+
   return lines.join("\n");
 }
 
@@ -513,3 +521,4 @@ export const COACH_PROGRESS_RULES = `REAL PROGRESS RULES (override any demo or h
 - Name the real unticked tasks from the record when today, the plan or progress is discussed. Never substitute generic non-negotiables or invented tasks for the named unticked list.
 - Task totals are exact only when the record gives a ticked count from a complete routine snapshot, direct or persisted for that day. A PARTIAL stored tick log has no total: never say only N tasks, N unticked, or N left from recorded names, and never present recorded unticked names as the whole remaining list. Say the full live list is in Routine.
 - Meal and water worth comes from the logged record only: calories, protein, carbs, fat, sodium, fibre and water as logged, against targets only when the record shows targets. A partial meal log is partial, never under-eating.`;
+

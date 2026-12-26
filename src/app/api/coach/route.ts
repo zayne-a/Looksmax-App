@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { fallbackConfigured, openFallbackStream } from "@/lib/ai-providers";
 import { parseKeyPool } from "@/lib/gemini-hedge";
 import { COACH_VOICE, COACH_LAYER } from "@/lib/max-voice";
+import { coachReplyStyleInstruction, loadCoachProfileSummary } from "@/lib/coach-profile";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
 import {
   buildCoachProgressRecord,
@@ -232,6 +233,11 @@ async function buildContext(
       fallbackDate: new Date().toISOString().slice(0, 10),
     })
   );
+  const coachProfile = snapshot?.coachProfile || (await loadCoachProfileSummary(admin, userId));
+  if (coachProfile) {
+    lines.push("Your Coach Profile, shared and editable by the user. Use these exact answers and respect limits:");
+    lines.push(coachProfile);
+  }
   return lines.join("\n");
 }
 
@@ -714,7 +720,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // No match → no block → the Coach answers from its own
   // capability, exactly as before.
   const methodsBlock = coachMethodsPromptBlock(retrieveCoachMethods(message));
-  const system = `${SYSTEM_PROMPT}\n\nCONTEXT (their real account data):\n${context || "No plan or logs yet — encourage them to run their first scan and generate their protocol, then come back."}${methodsBlock ? `\n\n${methodsBlock}` : ""}`;
+  const system = `${SYSTEM_PROMPT}\n\n${coachReplyStyleInstruction(message)}\n\nCONTEXT (their real account data):\n${context || "No plan or logs yet — encourage them to run their first scan and generate their protocol, then come back."}${methodsBlock ? `\n\n${methodsBlock}` : ""}`;
   const turns: ChatTurn[] = [...history, { role: "user", content: message }];
 
   // Overall generation budget: if no attempt anywhere on the ladder
