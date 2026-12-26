@@ -13,9 +13,11 @@ import NotFoundExperience from "@/components/NotFoundExperience";
  * rule). The two owner emails are locked rows: they always hold
  * is_admin + is_premium (every plan free, full panel access) and can
  * never be revoked. Below them, any admin can grant Pro to another
- * email — it applies immediately when the account exists, or
- * automatically at signup when it doesn't (the profiles INSERT
- * trigger reads public.pro_grants).
+ * email or to a full Account ID — it applies immediately when the
+ * account exists, or automatically at signup for an email grant
+ * when it doesn't (the profiles INSERT trigger reads
+ * public.pro_grants). Account ID grants cover guest accounts,
+ * which have no email.
  *
  * Everything talks to /api/admin/pro with the session's Bearer
  * token; the server re-checks is_admin on every call, so this page's
@@ -25,7 +27,8 @@ import NotFoundExperience from "@/components/NotFoundExperience";
 type Gate = "loading" | "denied" | "ready";
 
 interface Grant {
-  email: string;
+  email: string | null;
+  user_id: string | null;
   granted_by: string | null;
   created_at: string;
 }
@@ -50,10 +53,10 @@ export default function AdminUsersPage() {
   const [gate, setGate] = useState<Gate>("loading");
   const [token, setToken] = useState<string | null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
-  const [email, setEmail] = useState("");
+  const [grantInput, setGrantInput] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [busyEmail, setBusyEmail] = useState<string | null>(null);
+  const [busyGrant, setBusyGrant] = useState<string | null>(null);
 
   const load = useCallback(async (tok: string) => {
     try {
@@ -101,11 +104,15 @@ export default function AdminUsersPage() {
 
   const grant = async () => {
     if (!token) return;
-    const value = email.trim();
+    const value = grantInput.trim();
     if (!value) {
-      setStatus("Enter an email address first.");
+      setStatus("Enter an email address or a full Account ID first.");
       return;
     }
+    const isAccountId =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        value
+      );
     setBusy(true);
     setStatus(null);
     try {
@@ -115,23 +122,26 @@ export default function AdminUsersPage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ email: value }),
+        body: JSON.stringify(isAccountId ? { accountId: value } : { email: value }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         error?: string;
         appliedNow?: boolean;
         alreadyOwner?: boolean;
+        recorded?: boolean;
       };
       if (!res.ok) {
         setStatus(json.error ?? "Grant failed — try again.");
         return;
       }
-      setEmail("");
+      setGrantInput("");
       setStatus(
         json.alreadyOwner
-          ? "That email is an owner admin — it already has every plan free."
+          ? "That account is an owner admin — it already has every plan free."
           : json.appliedNow
-            ? "Pro granted — it's live on their account now."
+            ? json.recorded === false
+              ? "Pro granted — it's live on their account now. No grant row yet: apply the Account ID migration to list guest grants here."
+              : "Pro granted — it's live on their account now."
             : "Grant saved — Pro switches on automatically when they sign up with this email."
       );
       await load(token);
@@ -144,14 +154,15 @@ export default function AdminUsersPage() {
 
   const revoke = async (g: Grant) => {
     if (!token) return;
+    const label = g.email ?? `Account ID ${g.user_id ?? ""}`;
     if (
       !window.confirm(
-        `Revoke Pro for ${g.email}? Their account drops back to the free plan.`
+        `Revoke Pro for ${label}? Their account drops back to the free plan.`
       )
     ) {
       return;
     }
-    setBusyEmail(g.email);
+    setBusyGrant(g.user_id ?? g.email);
     setStatus(null);
     try {
       const res = await fetch("/api/admin/pro", {
@@ -160,7 +171,7 @@ export default function AdminUsersPage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ email: g.email }),
+        body: JSON.stringify(g.user_id ? { accountId: g.user_id } : { email: g.email }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -169,12 +180,12 @@ export default function AdminUsersPage() {
         setStatus(json.error ?? "Revoke failed — try again.");
         return;
       }
-      setStatus(`Pro revoked for ${g.email}.`);
+      setStatus(`Pro revoked for ${label}.`);
       await load(token);
     } catch {
       setStatus("Revoke failed — check your connection and try again.");
     } finally {
-      setBusyEmail(null);
+      setBusyGrant(null);
     }
   };
 
@@ -193,8 +204,8 @@ export default function AdminUsersPage() {
       <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
         The two owner accounts below run everything — every plan free,
         full panel access, impossible to revoke. Grant Pro to any
-        other email and it lands instantly, or automatically the
-        moment they sign up.{" "}
+        other email or full Account ID and it lands instantly, or
+        automatically the moment they sign up with that email.{" "}
         <Link href="/admin" className="font-semibold text-gold hover:underline">
           Admin home →
         </Link>{" "}
@@ -251,23 +262,25 @@ export default function AdminUsersPage() {
           </h2>
           <Card className="mt-4">
             <label className="block">
-              <span className={labelCls}>Email address</span>
+              <span className={labelCls}>Email or Account ID</span>
               <input
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                value={grantInput}
+                onChange={(e) => setGrantInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void grant();
                 }}
-                type="email"
+                type="text"
                 maxLength={254}
                 className="input-premium w-full"
-                placeholder="someone@example.com"
+                placeholder="someone@example.com or full Account ID"
               />
             </label>
             <p className="mt-2 text-xs leading-relaxed text-muted">
               If they already have an account, Pro switches on right
-              now. If not, the grant waits and applies automatically
-              when they sign up with this exact email.
+              now. An email grant for someone without an account
+              waits and applies automatically when they sign up with
+              that exact email. An Account ID is the full ID the app
+              copies from the profile screen.
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-4">
               <Button
@@ -295,18 +308,19 @@ export default function AdminUsersPage() {
                 No grants yet
               </p>
               <p className="mt-2 text-sm leading-relaxed text-muted">
-                Nobody has been granted Pro yet. Add an email above —
-                owners are already covered and never appear here.
+                Nobody has been granted Pro yet. Add an email or an
+                Account ID above — owners are already covered and
+                never appear here.
               </p>
             </Card>
           ) : (
             <div className="mt-4 space-y-3">
               {grants.map((g) => (
-                <Card key={g.email} className="!p-4">
+                <Card key={g.user_id ?? g.email ?? ""} className="!p-4">
                   <div className="flex flex-wrap items-center gap-4">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-display text-sm font-bold text-bone">
-                        {g.email}
+                      <p className="break-all font-display text-sm font-bold text-bone">
+                        {g.email ?? g.user_id}
                       </p>
                       <p className="mt-0.5 text-[11px] text-muted">
                         {g.granted_by
@@ -318,10 +332,10 @@ export default function AdminUsersPage() {
                     <Button
                       variant="ghost"
                       onClick={() => void revoke(g)}
-                      disabled={busyEmail !== null}
+                      disabled={busyGrant !== null}
                       className="shrink-0 px-4 py-2 text-xs"
                     >
-                      {busyEmail === g.email ? "Revoking…" : "Revoke"}
+                      {busyGrant === (g.user_id ?? g.email) ? "Revoking…" : "Revoke"}
                     </Button>
                   </div>
                 </Card>
@@ -340,15 +354,16 @@ export default function AdminUsersPage() {
 }
 
 /* ------------------------------------------------------------------ */
-/* User directory — search every profile, manage Pro + admin flags.   */
-/* Search + admin-flag changes go through /api/admin/users; Pro       */
-/* grant/revoke reuses /api/admin/pro by email (same semantics as     */
-/* the grant list above). Owner rows are locked: no actions at all.   */
+/* User directory — search every profile by email or full Account    */
+/* ID, manage Pro + admin flags. Search + admin-flag changes go      */
+/* through /api/admin/users; Pro grant/revoke reuses /api/admin/pro   */
+/* by Account ID, so guest accounts with no email work too (same     */
+/* semantics as the grant list above). Owner rows are locked.        */
 /* ------------------------------------------------------------------ */
 
 interface DirectoryUser {
   id: string;
-  email: string;
+  email: string | null;
   created_at: string;
   is_premium: boolean;
   is_admin: boolean;
@@ -398,10 +413,11 @@ function UserDirectory({
     u: DirectoryUser,
     action: "grant" | "revoke" | "make_admin" | "remove_admin"
   ) => {
+    const label = u.email ?? `guest account ${u.id.slice(0, 8)}…`;
     if (action === "revoke") {
       if (
         !window.confirm(
-          `Revoke Pro for ${u.email}? Their account drops back to the free plan.`
+          `Revoke Pro for ${label}? Their account drops back to the free plan.`
         )
       ) {
         return;
@@ -410,7 +426,7 @@ function UserDirectory({
     if (action === "remove_admin") {
       if (
         !window.confirm(
-          `Remove admin access for ${u.email}? They will no longer be able to open this panel.`
+          `Remove admin access for ${label}? They will no longer be able to open this panel.`
         )
       ) {
         return;
@@ -428,7 +444,7 @@ function UserDirectory({
         },
         body: JSON.stringify(
           isProAction
-            ? { email: u.email }
+            ? { accountId: u.id }
             : { userId: u.id, admin: action === "make_admin" }
         ),
       });
@@ -441,12 +457,12 @@ function UserDirectory({
       }
       setStatus(
         action === "grant"
-          ? `Pro granted to ${u.email}.`
+          ? `Pro granted to ${label}.`
           : action === "revoke"
-            ? `Pro revoked for ${u.email}.`
+            ? `Pro revoked for ${label}.`
             : action === "make_admin"
-              ? `${u.email} is now an admin.`
-              : `Admin removed for ${u.email}.`
+              ? `${label} is now an admin.`
+              : `Admin removed for ${label}.`
       );
       if (isProAction) onProChanged();
       await search(q);
@@ -463,9 +479,9 @@ function UserDirectory({
         User directory
       </h2>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-        Every account, newest first. Search by email, grant or revoke
-        Pro, and promote trusted accounts to admin. Owner accounts are
-        locked — their access is permanent.
+        Every account, newest first. Search by email or full Account
+        ID, grant or revoke Pro, and promote trusted accounts to
+        admin. Owner accounts are locked — their access is permanent.
       </p>
       <div className="mt-4 flex flex-col gap-2 sm:flex-row">
         <input
@@ -477,7 +493,7 @@ function UserDirectory({
           type="search"
           maxLength={100}
           className="input-premium w-full"
-          placeholder="Search by email…"
+          placeholder="Search by email or full Account ID…"
         />
         <Button
           onClick={() => void search(q)}
@@ -502,7 +518,7 @@ function UserDirectory({
               <div className="flex flex-wrap items-center gap-4">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-display text-sm font-bold text-bone">
-                    {u.email}
+                    {u.email ?? "Guest account"}
                   </p>
                   <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted">
                     {u.is_owner && <span className={pillCls}>Owner admin</span>}
@@ -515,7 +531,8 @@ function UserDirectory({
                       </span>
                     )}
                     <span>
-                      Joined {formatDate(u.created_at)} · {u.scan_count}{" "}
+                      ID {u.id.slice(0, 8)}… · Joined{" "}
+                      {formatDate(u.created_at)} · {u.scan_count}{" "}
                       {u.scan_count === 1 ? "scan" : "scans"}
                     </span>
                   </p>

@@ -763,24 +763,31 @@ where not exists (
 );
 
 -- ==================================================================
--- Owner admins + Pro grants (2026-10-22) — also shipped as
--- supabase/migrations/2026-10-22-admin-pro-grants.sql for existing
--- projects.
+-- Owner admins + Pro grants (2026-10-22; Account ID grants
+-- 2026-12-26) — also shipped as
+-- supabase/migrations/2026-10-22-admin-pro-grants.sql and
+-- supabase/migrations/2026-12-26-pro-grants-account-id.sql for
+-- existing projects.
 -- ==================================================================
 
 -- Owner admins + Pro grants (2026-10-22, Zayne's rule):
 -- cerxemm@gmail.com and zayneasad7@gmail.com are THE admins — every
 -- plan free for them (is_admin + is_premium), full panel access, and
--- they can grant Pro to any other email from /admin/users. A grant
--- for an email with no account yet applies automatically at signup.
+-- they can grant Pro to any other email or full Account ID from
+-- /admin/users. A grant for an email with no account yet applies
+-- automatically at signup; an Account ID grant covers guest
+-- accounts with no email.
 -- The two owner emails are hardcoded here and in the migration (SQL
 -- cannot import the app constant); the app-side source of truth is
 -- OWNER_ADMIN_EMAILS in src/lib/admin.ts — keep the lists in step.
 
 create table if not exists public.pro_grants (
-  email text primary key,
+  id uuid primary key default gen_random_uuid(),
+  email text unique,
+  user_id uuid unique references public.profiles(id) on delete cascade,
   granted_by text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  check (email is not null or user_id is not null)
 );
 
 -- RLS on with NO policies: service-role only (the service role
@@ -794,12 +801,15 @@ security definer
 set search_path = public
 as $$
 begin
-  if lower(new.email) in ('cerxemm@gmail.com', 'zayneasad7@gmail.com') then
+  if new.email is not null
+     and lower(new.email) in ('cerxemm@gmail.com', 'zayneasad7@gmail.com') then
     new.is_admin := true;
     new.is_premium := true;
   elsif exists (
     select 1 from public.pro_grants g
-    where lower(g.email) = lower(new.email)
+    where (g.user_id is not null and g.user_id = new.id)
+       or (g.email is not null and new.email is not null
+           and lower(g.email) = lower(new.email))
   ) then
     new.is_premium := true;
   end if;

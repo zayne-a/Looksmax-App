@@ -4,7 +4,8 @@ import { isOwnerAdminEmail } from "@/lib/admin";
 
 /**
  * /api/admin/users — the user directory behind /admin/users
- * (2026-10-22). Search profiles by email and manage the admin flag.
+ * (2026-10-22). Search profiles by email or full Account ID and
+ * manage the admin flag.
  * Pro grant/revoke stays in /api/admin/pro (same semantics, reused
  * by the page). Same auth as /api/admin/content: Bearer JWT →
  * requireAdmin → service-role writes.
@@ -20,7 +21,7 @@ function forbidden() {
 
 interface DirectoryRow {
   id: string;
-  email: string;
+  email: string | null;
   created_at: string;
   is_premium: boolean;
   is_admin: boolean;
@@ -28,8 +29,13 @@ interface DirectoryRow {
   scan_count: number;
 }
 
-/** GET ?q=<email substring> — up to 50 profiles, newest first, each
- *  with its real scan count. Empty q returns the newest 50. */
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** GET ?q=<email substring or full Account ID> — up to 50 profiles,
+ *  newest first, each with its real scan count. Empty q returns the
+ *  newest 50. A full Account ID matches that exact profile, which
+ *  is how guest accounts (no email) are found. */
 export async function GET(req: Request) {
   const auth = await requireAdmin(req);
   if (!auth) return forbidden();
@@ -44,7 +50,8 @@ export async function GET(req: Request) {
     .select("id, email, created_at, is_premium, is_admin")
     .order("created_at", { ascending: false })
     .limit(50);
-  if (q) query = query.ilike("email", `%${q}%`);
+  if (q && UUID_RE.test(q)) query = query.eq("id", q.toLowerCase());
+  else if (q) query = query.ilike("email", `%${q}%`);
 
   const { data: profiles, error } = await query;
   if (error) {
