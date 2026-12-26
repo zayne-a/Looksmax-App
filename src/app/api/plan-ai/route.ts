@@ -824,6 +824,42 @@ async function callGemini(
         // 2026-11-15) adds ~450–650, so 4096 leaves real headroom.
         // Daily mode passes a smaller budget (3072).
         maxOutputTokens: opts?.maxOutputTokens ?? 4096,
+        responseSchema: {
+          type: "OBJECT",
+          properties: {
+            sections: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  id: { type: "STRING", enum: ["skin", "diet", "exercise", "style", "sleep"] },
+                  title: { type: "STRING" },
+                  summary: { type: "STRING" },
+                  whyForYou: { type: "STRING" },
+                  tasks: {
+                    type: "ARRAY",
+                    items: {
+                      type: "OBJECT",
+                      properties: {
+                        title: { type: "STRING" },
+                        detail: { type: "STRING" },
+                        frequency: { type: "STRING" },
+                        whyYou: { type: "STRING" },
+                        addresses: { type: "STRING" },
+                        payoff: { type: "STRING" },
+                        source: { type: "STRING" },
+                      },
+                      required: ["title", "detail", "frequency", "whyYou", "addresses"],
+                    },
+                  },
+                },
+                required: ["id", "title", "summary", "whyForYou", "tasks"],
+              },
+            },
+            priority: { type: "ARRAY", items: { type: "STRING" } },
+          },
+          required: ["sections", "priority"],
+        },
       },
     }),
   });
@@ -1580,6 +1616,7 @@ export async function POST(req: NextRequest) {
       }
     : null;
   const isDaily = b.mode === "daily";
+  const reliabilityFirst = b.reliabilityFirst === true;
   const day = isDaily ? parseDayContext(b.day) : null;
   const protocols = isDaily ? parseProtocolPool(b.protocols) : [];
 
@@ -1614,7 +1651,7 @@ export async function POST(req: NextRequest) {
   const geminiOpts = isDaily
     ? { systemPrompt: DAILY_SYSTEM_PROMPT, maxOutputTokens: DAILY_MAX_TOKENS }
     : undefined;
-  const result = isDaily
+  const result = isDaily || reliabilityFirst
     ? await runLadder(
         LITE_MODEL,
         FLASH_LEAD,
@@ -1635,6 +1672,15 @@ export async function POST(req: NextRequest) {
         deadline,
         geminiOpts
       );
+  console.info(JSON.stringify({
+    event: "plan_ai",
+    mode: isDaily ? "daily" : "weekly",
+    reliabilityFirst,
+    ok: result.ok,
+    model: result.ok ? result.model : null,
+    error: result.ok ? null : result.lastError,
+    latencyMs: Date.now() - startedAt,
+  }));
   if (result.ok) {
     return NextResponse.json({
       ok: true,
