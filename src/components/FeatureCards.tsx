@@ -18,7 +18,7 @@ export function FeatureCards() {
 <div className="fxbar">Thirds<i><u style={{width: "92%"}}></u></i>7.4</div>
 </div><span className="fxex">Example result</span></div>
 <h3>AI Face Scan</h3><p>Front and side scan. PSL out of 8, Potential, eyes, midface and thirds.</p></Link>
-<Link className="fcard" href="/#app"><div className="fxvis">
+<Link className="fcard" href="/blog/how-ai-meal-scanning-works"><div className="fxvis">
 <img className="fxphoto" src={HOME_IMAGES.mealPhoto} alt="" /><div className="fxshade"></div><i className="fxbr fxtl"></i><i className="fxbr fxtr"></i><i className="fxbr fxbl"></i><i className="fxbr fxbrr"></i>
 <span className="fxtag">MEAL SCAN</span>
 <div className="fxring"><div><b>554</b><span>KCAL</span></div></div>
