@@ -264,4 +264,11 @@ const malformed = buildCoachProgressRecord({
 assert.ok(malformed.includes("PARTIAL stored tick log only"), malformed);
 assert.ok(!malformed.includes("0/1 ticked"), malformed);
 
+const buildingJob = parseCoachSnapshot({date:"2026-12-26",tasks:[{title:"Old task",done:false}],planJob:{status:"running",intakeStatus:"building",intentKind:"steer",startedAt:"2026-12-26T02:56:00.000Z",updatedAt:"2026-12-26T02:56:00.000Z",queuedOffline:false}});
+const buildingRecord = buildCoachProgressRecord({scans:[],logs:[],snapshot:buildingJob,fallbackDate:"2026-12-26"});
+assert.ok(buildingRecord.includes("PLAN JOB STATUS: BUILDING NOW"), buildingRecord);
+assert.ok(buildingRecord.includes("NOT final"), buildingRecord);
+assert.ok(buildingRecord.includes("never be described as built or locked"), buildingRecord);
+const failedJob = parseCoachSnapshot({date:"2026-12-26",tasks:[],planJob:{status:"failed",intakeStatus:"audit_ready",intentKind:"steer",startedAt:"2026-12-26T02:56:00.000Z",updatedAt:"2026-12-26T02:57:00.000Z",queuedOffline:false}});
+assert.ok(buildCoachProgressRecord({scans:[],logs:[],snapshot:failedJob,fallbackDate:"2026-12-26"}).includes("PLAN JOB STATUS: FAILED"));
 console.log("coach progress tests passed");
