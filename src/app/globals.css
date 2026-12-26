@@ -786,7 +786,7 @@ body.light .home-v11 .cicon{background:#dff3e7;color:#1d7a4d}
   .home-v11 .crow .feature { display:block; font-weight:900; font-size:17px; margin-bottom:12px; }
   .home-v11 .crow > span[data-label] { display:grid; grid-template-columns:92px 1fr; gap:12px; align-items:start; padding:10px 0; border-top:1px solid var(--h-line); min-width:0; overflow-wrap:break-word; }
   .home-v11 .crow > span[data-label]::before { content:attr(data-label); color:var(--h-muted); font-size:12px; font-weight:850; letter-spacing:.04em; text-transform:uppercase; padding-top:2px; }
-  .home-v11 .crow .us { padding:12px; border-radius:14px; }
+  .home-v11 .crow .us { padding:12px 12px 12px 14px; border-radius:14px; }
   .home-v11 .crow > span.us[data-label]::before { color:var(--h-accent2); }
   .home-v11 .crow.price { font-size:15px; }
   .home-v11 .crow.price b { font-size:20px; white-space:nowrap; }
