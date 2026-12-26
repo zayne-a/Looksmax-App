@@ -469,6 +469,7 @@ body:not(.light) .home-v11 .eyebrow { color:#ffd84d; }
 .home-v11 .yes{color:#15945c;font-weight:900;font-size:21px}
 .home-v11 .no{color:#c4554d;font-weight:900}
 .home-v11 .crow.price b{font-size:24px}
+.home-v11 .crow.price small{display:block;color:var(--h-muted);font-size:12px;margin-top:2px}
 .home-v11 .compare-note{max-width:980px;margin:16px auto 0;color:var(--h-muted);font-size:14px;line-height:1.55;text-align:left}
 .home-v11 .darkstage{position:relative;justify-self:center;padding:28px}
 .home-v11 .darkglow{position:absolute;inset:8% 0;background:radial-gradient(circle,#1d7a4d 0,transparent 68%);filter:blur(24px);opacity:.8}
@@ -779,18 +780,20 @@ body.light .home-v11 .cicon{background:#dff3e7;color:#1d7a4d}
   .home-v11 .pills { gap:8px; margin-top:24px; }
   .home-v11 .pill { display:inline-flex; align-items:center; min-height:44px; padding:10px 15px; font-size:14.5px; }
   .home-v11 .pills.big .pill { padding:12px 17px; font-size:15.5px; }
-  /* Comparison becomes stacked feature rows on phone. No squeezed columns. */
+  /* Comparison phone: title, then Face only, Food only, MewMax in one line. */
   .home-v11 .compare { border-radius:24px; }
   .home-v11 .crow.head { display:none; }
-  .home-v11 .crow { display:block; padding:18px; font-size:15px; line-height:1.45; }
-  .home-v11 .crow .feature { display:block; font-weight:900; font-size:17px; margin-bottom:12px; }
-  .home-v11 .crow > span[data-label] { display:grid; grid-template-columns:92px 1fr; gap:12px; align-items:start; padding:10px 0; border-top:1px solid var(--h-line); min-width:0; overflow-wrap:break-word; }
-  .home-v11 .crow > span[data-label]::before { content:attr(data-label); color:var(--h-muted); font-size:12px; font-weight:850; letter-spacing:.04em; text-transform:uppercase; padding-top:2px; }
-  .home-v11 .crow .us { padding:12px 12px 12px 14px; border-radius:14px; }
+  .home-v11 .crow { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; padding:14px 12px; font-size:13px; line-height:1.3; align-items:stretch; }
+  .home-v11 .crow .feature { grid-column:1 / -1; display:block; font-weight:900; font-size:15px; line-height:1.25; margin-bottom:2px; }
+  .home-v11 .crow > span[data-label] { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:3px; padding:8px 4px; border-top:1px solid var(--h-line); min-width:0; overflow-wrap:break-word; }
+  .home-v11 .crow > span[data-label]::before { content:attr(data-label); color:var(--h-muted); font-size:10px; font-weight:850; letter-spacing:.03em; text-transform:uppercase; line-height:1.15; }
+  .home-v11 .crow .us { padding:8px 4px; border-radius:12px; }
   .home-v11 .crow > span.us[data-label]::before { color:var(--h-accent2); }
-  .home-v11 .crow.price { font-size:15px; }
-  .home-v11 .crow.price b { font-size:20px; white-space:nowrap; }
-  .home-v11 .compare-note { font-size:13.5px; padding-inline:4px; }
+  .home-v11 .crow.price { font-size:13px; }
+  .home-v11 .crow.price b { font-size:18px; white-space:nowrap; line-height:1.1; }
+  .home-v11 .crow.price small { font-size:10.5px; margin-top:0; }
+  .home-v11 .crow.free > span[data-label] { font-size:12px; font-weight:750; }
+  .home-v11 .compare-note { font-size:13px; line-height:1.5; padding-inline:4px; }
   .home-v11 .yes { font-size:18px; }
   /* Feature cards */
   .home-v11 .fcard { padding:14px 14px 20px; border-radius:24px; }
@@ -810,7 +813,8 @@ body.light .home-v11 .cicon{background:#dff3e7;color:#1d7a4d}
 @media (max-width:400px) {
   .home-v11 h1 { font-size:37px; }
   .home-v11 h2 { font-size:30px; }
-  .home-v11 .crow { padding:16px; }
-  .home-v11 .crow > span[data-label] { grid-template-columns:82px 1fr; gap:10px; }
+  .home-v11 .crow { padding:13px 10px; gap:6px; }
+  .home-v11 .crow .feature { font-size:14.5px; }
+  .home-v11 .crow.price b { font-size:17px; }
   .home-v11 .phonewrap { width:min(292px,90vw); }
 }

@@ -33,10 +33,10 @@ assert.equal(coachReplyStyle("Hello Coach"), "normal");
 
 const home = readFileSync("src/app/page.tsx", "utf8");
 assert.match(home, /Coach remembers your answers, editable by you/);
-assert.match(home, /\$9\.99 \/ month/);
-assert.match(home, /\$19\.98 a month/);
-assert.match(home, /\$49\.98 a year/);
-assert.match(home, /Free true PSL and Potential/);
+assert.match(home, /\$9\.99/);
+assert.match(home, /\$19\.98 monthly/);
+assert.doesNotMatch(home, /Yearly offers|\$49\.98/);
+assert.match(home, /true PSL and Potential/);
 assert.match(home, /US App Store offers checked 26 Dec 2026/);
 const faq = readFileSync("src/app/faq/page.tsx", "utf8");
 assert.match(faq, /What happens after I buy Pro/);
