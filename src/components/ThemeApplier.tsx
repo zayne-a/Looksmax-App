@@ -4,17 +4,24 @@ import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 
 /**
- * Applies the admin-chosen website theme preset (2026-12-25).
- * Static HTML stays baked; CSS variables swap client-side from
- * /api/theme (CDN-cached 30s) and localStorage paints repeat
- * visits instantly. Admin and /kv2 keep their own design: theme
- * vars are removed there.
+ * Applies the admin-chosen complete website theme (2026-12-26).
+ * Static HTML stays baked; the theme identity lands on
+ * html[data-site-theme] for themes.css layout rules and colour
+ * tokens swap from /api/theme. localStorage paints repeat visits
+ * instantly. Admin and /kv2 keep their own design.
+ *
+ * Preview isolation: ?preview=<theme-id> renders that theme for
+ * this tab only. It never writes config and never persists to
+ * localStorage, so closing the tab returns the live theme.
  */
 const KEY = "mewmax-theme-vars";
+const PRESET_KEY = "mewmax-theme-preset";
+const THEME_IDS = ["app-dark", "warm-mint", "clean-light"];
 
-function apply(vars: Record<string, string>) {
+function apply(preset: string, vars: Record<string, string>) {
   const root = document.documentElement;
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  root.dataset.siteTheme = THEME_IDS.includes(preset) ? preset : "app-dark";
   root.dataset.themeApplied = "1";
 }
 
@@ -26,6 +33,7 @@ function clear() {
     for (const k of Object.keys(saved)) root.style.removeProperty(k);
   } catch { /* nothing to clear */ }
   delete root.dataset.themeApplied;
+  delete root.dataset.siteTheme;
 }
 
 function applyPrimary(cfg: { primary?: string; toggleEnabled?: boolean }) {
@@ -49,23 +57,31 @@ export default function ThemeApplier() {
       clear();
       return;
     }
-    // Fetch once per session, revalidate at most every 5 minutes.
-    // Previously every route change refetched /api/theme twice,
-    // competing with the navigation RSC request.
-    try {
-      const cached = JSON.parse(localStorage.getItem("mewmax-theme-config") || "null");
-      if (cached) applyPrimary(cached);
-    } catch { /* default primary stands */ }
-    if (Date.now() - themeFetchedAt < 300_000) return;
-    themeFetchedAt = Date.now();
+    const preview = new URLSearchParams(window.location.search).get("preview");
+    const previewing = preview !== null && THEME_IDS.includes(preview);
+    if (!previewing) {
+      try {
+        const cached = JSON.parse(localStorage.getItem("mewmax-theme-config") || "null");
+        if (cached) applyPrimary(cached);
+      } catch { /* default primary stands */ }
+      // Fetch once per session, revalidate at most every 5 minutes.
+      if (Date.now() - themeFetchedAt < 300_000) return;
+      themeFetchedAt = Date.now();
+    }
     let live = true;
-    fetch("/api/theme", { priority: "low" } as RequestInit)
+    const url = previewing ? `/api/theme?preview=${preview}` : "/api/theme";
+    fetch(url, { priority: "low" } as RequestInit)
       .then((r) => (r.ok ? r.json() : null))
-      .then((json: { vars?: Record<string, string>; primary?: string; toggleEnabled?: boolean } | null) => {
-        if (!live || !json?.vars) return;
-        apply(json.vars);
-        applyPrimary(json);
-        try { localStorage.setItem(KEY, JSON.stringify(json.vars)); } catch { /* private mode */ }
+      .then((json: { preset?: string; vars?: Record<string, string>; primary?: string; toggleEnabled?: boolean } | null) => {
+        if (!live || !json?.vars || !json.preset) return;
+        apply(json.preset, json.vars);
+        if (!previewing) {
+          applyPrimary(json);
+          try {
+            localStorage.setItem(KEY, JSON.stringify(json.vars));
+            localStorage.setItem(PRESET_KEY, json.preset);
+          } catch { /* private mode */ }
+        }
       })
       .catch(() => { /* default theme stands */ });
     return () => { live = false; };

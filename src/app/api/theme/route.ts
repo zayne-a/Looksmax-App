@@ -1,16 +1,40 @@
 import { NextResponse, connection } from "next/server";
 import { serviceClient } from "@/lib/admin-api";
-import { resolveThemeConfig, themeById } from "@/lib/themes";
+import { isThemeId, resolveThemeConfig, themeById } from "@/lib/themes";
 
 /**
- * GET /api/theme — active website theme preset (2026-12-25).
+ * GET /api/theme: active complete website theme (2026-12-26).
  * Public, tiny, CDN-cached 30s with stale-while-revalidate so a
  * switch lands within half a minute without touching baked static
- * HTML. Falls back to the default preset on any read failure.
+ * HTML. Falls back to App Theme on any read failure or removed
+ * palette id.
+ *
+ * ?preview=<theme-id> returns that theme for admin preview only.
+ * It reads no config, writes nothing, and is never cached, so a
+ * preview can never leak into the live site.
  */
-export async function GET() {
+export async function GET(req: Request) {
   await connection();
+  const preview = new URL(req.url).searchParams.get("preview");
+  if (preview !== null) {
+    if (!isThemeId(preview)) {
+      return NextResponse.json(
+        { error: "Unknown theme" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    const preset = themeById(preview);
+    return NextResponse.json(
+      {
+        preset: preset.id, name: preset.name, version: 0,
+        primary: "dark", toggleEnabled: true,
+        vars: preset.vars, preview: true,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  }
   let preset = themeById(null);
+  let previous = preset.id;
   let version = 1;
   let primary: "dark" | "light" = "dark";
   let toggleEnabled = true;
@@ -25,15 +49,16 @@ export async function GET() {
       ]);
       const cfg = resolveThemeConfig(data?.value ?? null);
       preset = themeById(cfg.preset);
+      previous = cfg.previous;
       version = cfg.version;
       primary = cfg.primary;
       toggleEnabled = cfg.toggleEnabled;
     }
   } catch {
-    // Default theme stands.
+    // App Theme stands.
   }
   return NextResponse.json(
-    { preset: preset.id, name: preset.name, version, primary, toggleEnabled, vars: preset.vars },
+    { preset: preset.id, name: preset.name, previous, version, primary, toggleEnabled, vars: preset.vars },
     {
       headers: {
         "Cache-Control": "public, s-maxage=30, stale-while-revalidate=300",
