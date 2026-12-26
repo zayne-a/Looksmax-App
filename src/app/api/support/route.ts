@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { SITE_URL, SITE_HOST } from "@/lib/site-url";
 import { serviceClient } from "@/lib/admin-api";
-import { getAppSettings } from "@/lib/settings";
 import { COACH_VOICE, SUPPORT_VOICE, COACH_LAYER, languageDirective } from "@/lib/max-voice";
 import { coachReplyStyleInstruction, loadCoachProfileSummary } from "@/lib/coach-profile";
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
@@ -61,7 +60,7 @@ FREE vs PRO
 PRICING (exact — never quote other numbers)
 - Standard: Yearly $29.99 · Monthly $4.99 · Weekly $1.99. Rich countries: Yearly $44.99 · Monthly $7.99 · Weekly $2.99. India: Yearly ₹2,499 · Monthly ₹419 · Weekly ₹169. Low-income countries: Yearly $20. Pricing is localised by country; the paywall and store confirmation show the exact local price, currency and period, and that confirmed store price is the price paid.
 - Both jobs in one Pro: face scan plus meal tracking plus Coach in one subscription instead of paying for two apps. Never claim MewMax is cheaper than a named competitor in a country where it is not; in India a meal-only app can be cheaper, the honest claim is both jobs in one.
-- TRIAL: 3-day free trial on Monthly and Yearly only. Weekly has NO trial — it bills from day one.
+- NO TRIAL: there is no free trial on any plan. Never claim a trial exists. The free start is the true PSL score, Potential and Coach review. Pro pricing is localised, and the exact local price shows in the app and on the store confirmation screen.
 - Creator coupon codes give 20% off Monthly and Yearly, never Weekly.
 - Billing belongs to the store account: Google Play on Android, Apple ID on iOS. Restore Purchases restores Pro from that store account. Cancel in store subscriptions; Pro stays until the paid period ends; deleting the app does not cancel. Refunds are decided by Apple or Google. Never ask for card details, never promise a trial, discount or renewal term the paywall does not show.
 
@@ -115,7 +114,7 @@ SALES AGENT — HELP FIRST, THEN SELL THE CLIMB HONESTLY
   • "Privacy?": advanced AI reads the photos to create the result; photos are used only for that, not sold, not used to train models. Never claim offline or on-device scoring.
   • "Will it work / guarantee?": no guarantee and no promised score gain. Potential is a work list with a number, not a promise. Habits plus honest rescans are the product.
   • "I already use a calorie app": then they are paying for one job; MewMax Pro adds the face motive, debloat link and Coach in the same subscription. Never claim cheaper than a named rival where it is not true.
-- Price framing uses ONLY the real numbers in PRICING. Trial wording follows the TRIAL line exactly; if there is no trial, sell the free scan and free review as the risk-free start instead.
+- Price framing uses ONLY the real numbers in PRICING. There is no free trial, so sell the free true score, Potential and Coach review as the risk-free start instead.
 - NEVER: fake discounts, scarcity, countdowns, spin wheels, invented testimonials, user counts, ratings or accuracy claims, guaranteed results, or shame about appearance. If they say no, drop it gracefully and keep helping.
 
 SAFETY
@@ -184,16 +183,11 @@ function sanitisePricing(raw: unknown): AppPricing | null {
   return { currency, region, weekly, monthly, yearly };
 }
 
-/** The trial line for the app pricing block, from the owner's
- *  trial_days app setting (same rule as the web prompt's swap:
- *  0 = no trial at all). */
-function appTrialLine(trialDays: number): string {
-  if (trialDays === 0)
-    return "- TRIAL: there is NO free trial. Every plan — Weekly, Monthly, Yearly — bills from day one. Never tell anyone a trial exists.";
-  if (trialDays === 3)
-    return "- TRIAL: 3-day free trial on Monthly and Yearly only. Weekly has NO trial — it bills from day one.";
-  return `- TRIAL: ${trialDays}-day free trial on Monthly and Yearly only. Weekly has NO trial — it bills from day one.`;
-}
+/** Standing product rule: no free trial claim, store billing is
+ *  not wired. Max and Coach must never quote a trial, whatever
+ *  any legacy trial_days setting says. */
+const NO_TRIAL_LINE =
+  "- NO TRIAL: there is no free trial on any plan. Never claim a trial exists. The free start is the true PSL score, Potential and Coach review. Exact local Pro pricing shows in the app.";
 
 /**
  * THE APP — the knowledge block Max answers from in app mode.
@@ -210,7 +204,6 @@ function appTrialLine(trialDays: number): string {
  */
 function appKnowledge(
   pricing: AppPricing | null,
-  trialDays: number,
   mode: "support" | "coach"
 ): string {
   const priceLines = pricing
@@ -312,7 +305,7 @@ ${planBlock}
 PRICING (exact — quote ONLY these numbers, in this currency, never USD, never other numbers)
 ${priceLines}
 ${perDayLine}
-${appTrialLine(trialDays)}
+${NO_TRIAL_LINE}
 - Creator/influencer coupon codes give 20% off Monthly and Yearly — never Weekly. Codes are entered on the paywall.
 - Checkout: payments are coming soon via Google Play — Play is the merchant of record and charges in the buyer's local currency. The Continue button on the paywall closes it until Play Billing wires in at store launch. Never ask for card details — the app never builds its own card form.
 - Cancelling stops future billing; the free scan, score and preview keep working.
@@ -383,13 +376,12 @@ const NO_SELL_LAYER = `THIS USER ALREADY HAS MEWMAX PRO — OVERRIDE
  */
 function buildAppSystem(
   pricing: AppPricing | null,
-  trialDays: number,
   tier: "free" | "pro"
 ): string {
   const start = SYSTEM.indexOf("WHAT MEWMAX IS");
   const end = SYSTEM.indexOf("CREATOR PROGRAM");
   if (start < 0 || end < 0 || end <= start) return SYSTEM;
-  let app = `${SYSTEM.slice(0, start)}${appKnowledge(pricing, trialDays, "support")}\n\n${SYSTEM.slice(end)}`;
+  let app = `${SYSTEM.slice(0, start)}${appKnowledge(pricing, "support")}\n\n${SYSTEM.slice(end)}`;
   // Local price framing in SALES AGENT: never quote USD list
   // prices to a phone that sent its local pricing snapshot.
   if (pricing) {
@@ -986,7 +978,6 @@ async function handleCoach(
   replyLanguage: string | null,
   isApp: boolean,
   pricing: AppPricing | null,
-  trialDays: number,
   stream: boolean
 ): Promise<NextResponse | Response> {
   const premiumDeny = () =>
@@ -1091,7 +1082,7 @@ async function handleCoach(
   const coachSystem = isApp
     ? `${COACH_VOICE}\n\n${COACH_LAYER}\n\n${COACH_PROGRESS_RULES}\n\n${styleInstruction}${
         methodsBlock ? `\n\n${methodsBlock}` : ""
-      }\n\n${appKnowledge(pricing, trialDays, "coach")}${
+      }\n\n${appKnowledge(pricing, "coach")}${
         context ? `\n\n${context}` : ""
       }${replyLanguage ? languageDirective(replyLanguage) : ""}`.replaceAll(
         "MewMax",
@@ -1194,10 +1185,6 @@ export async function POST(req: Request) {
   // (it verifies premium server-side from the token instead).
   const tier: "free" | "pro" = body.tier === "pro" ? "pro" : "free";
 
-  // The owner's trial_days app setting — read once, used by both
-  // modes' pricing blocks (support path used to read it later).
-  const { trial_days: trialDays } = await getAppSettings();
-
   // Coach mode branches before the public per-IP cap: it is
   // authenticated and carries its own per-user DB cap instead.
   if (body.mode === "coach") {
@@ -1208,7 +1195,6 @@ export async function POST(req: Request) {
       replyLanguage,
       isApp,
       pricing,
-      trialDays,
       stream
     );
   }
@@ -1240,22 +1226,10 @@ export async function POST(req: Request) {
   ];
 
   // App callers get the app system prompt (app knowledge, local
-  // pricing, in-app links — the trial is baked into its pricing
-  // block). Web callers keep the existing prompt, with the trial
-  // Max quotes from the owner's trial_days app setting
-  // (/admin/settings). 0 = NO free trial (the product rule since
-  // 2026-10-23): the trial line is swapped for the no-trial facts. 3 keeps the prompt as written; 7 rewrites
-  // the length.
-  const system = isApp
-    ? buildAppSystem(pricing, trialDays, tier)
-    : trialDays === 0
-      ? SYSTEM.replace(
-          "- TRIAL: 3-day free trial on Monthly and Yearly only. Weekly has NO trial — it bills from day one.",
-          "- TRIAL: there is NO free trial. Every plan — Weekly, Monthly, Yearly — bills from day one. Never tell anyone a trial exists. The risk-free start is the free scan and free Coach review."
-)
-      : trialDays === 3
-        ? SYSTEM
-        : SYSTEM.replaceAll("3-day", `${trialDays}-day`);
+  // pricing, in-app links). Web callers keep the website prompt.
+  // Both carry the standing no-trial rule; no setting can make
+  // Max quote a free trial.
+  const system = isApp ? buildAppSystem(pricing, tier) : SYSTEM;
 
   // The app-selected reply language goes LAST, after every other
   // prompt adjustment, so nothing overwrites it.

@@ -199,7 +199,7 @@ const SECTIONS: Section[] = [
       },
       {
         q: "How does billing work?",
-        a: "Subscriptions are billed through your Apple ID on iOS or your Google Play account on Android, and Pro belongs to that store account. Nothing is charged without the store confirmation screen showing the price and period first. If a free trial or introductory offer is ever shown, its length and the price after it are stated on that same screen before you confirm.",
+        a: "Subscriptions are billed through your Apple ID on iOS or your Google Play account on Android, and Pro belongs to that store account. Nothing is charged without the store confirmation screen showing the price and period first. There is no free trial. The free start is your true PSL score, Potential and Coach review, and exact local Pro pricing shows in the app.",
       },
       {
         q: "How do I cancel?",
