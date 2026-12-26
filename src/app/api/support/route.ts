@@ -6,6 +6,11 @@ import { coachReplyStyleInstruction, loadCoachProfileSummary } from "@/lib/coach
 import { retrieveCoachMethods, coachMethodsPromptBlock } from "@/lib/coach-methods";
 import { parseKeyPool } from "@/lib/gemini-hedge";
 import {
+  CHAT_STREAM_PROTOCOL,
+  encodeChatStreamEvent,
+  type ChatStreamStage,
+} from "@/lib/chat-stream-protocol";
+import {
   buildCoachProgressRecord,
   parseCoachSnapshot,
   COACH_PROGRESS_RULES,
@@ -628,7 +633,8 @@ async function hedgedSupportWave(
   contents: { role: string; parts: { text: string }[] }[],
   system: string,
   staggerMs: number,
-  deadline: number
+  deadline: number,
+  signal?: AbortSignal
 ): Promise<{ attempt: SupportAttempt; firstText: string } | null> {
   return await new Promise((resolve) => {
     const attempts: SupportAttempt[] = [];
@@ -651,6 +657,19 @@ async function hedgedSupportWave(
       resolve(null);
     }, waitMs);
 
+    const onAbort = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(waitTimer);
+      if (staggerTimer) clearTimeout(staggerTimer);
+      attempts.forEach((a) => a.cancel());
+      resolve(null);
+    };
+    if (signal?.aborted) {
+      resolve(null);
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
     const launch = () => {
       if (done || launched >= keyIdxs.length || Date.now() >= deadline) return;
       const keyIndex = keyIdxs[launched++];
@@ -677,6 +696,7 @@ async function hedgedSupportWave(
               if (other !== attempt) other.cancel();
             });
             attempt.extend();
+            signal?.removeEventListener("abort", onAbort);
             resolve({ attempt, firstText: prefix });
             return;
           }
@@ -724,7 +744,8 @@ async function streamReply(
   keys: string[],
   contents: { role: string; parts: { text: string }[] }[],
   system: string,
-  onDelta: (text: string) => void
+  onDelta: (text: string) => void,
+  signal?: AbortSignal
 ): Promise<string | null> {
   const deadline = Date.now() + SUPPORT_FIRST_TOKEN_DEADLINE_MS;
   let winner: { attempt: SupportAttempt; firstText: string } | null = null;
@@ -732,7 +753,7 @@ async function streamReply(
     [SUPPORT_MODELS[0], 1_400],
     [SUPPORT_MODELS[1], 2_500],
   ] as const) {
-    if (Date.now() >= deadline) break;
+    if (Date.now() >= deadline || signal?.aborted) break;
     const order = orderedSupportKeyIndexes(keys.length).slice(0, 3);
     winner = await hedgedSupportWave(
       keys,
@@ -741,7 +762,8 @@ async function streamReply(
       contents,
       system,
       staggerMs,
-      deadline
+      deadline,
+      signal
     );
     if (winner) break;
   }
@@ -749,8 +771,22 @@ async function streamReply(
   let full = winner.firstText;
   onDelta(winner.firstText);
   for (;;) {
-    const delta = await winner.attempt.nextDelta();
-    if (delta === null) break;
+    if (signal?.aborted) {
+      winner.attempt.cancel();
+      return full.trim() ? full : null;
+    }
+    const delta = await Promise.race([
+      winner.attempt.nextDelta(),
+      new Promise<null>((resolve) => {
+        if (!signal) return;
+        if (signal.aborted) resolve(null);
+        else signal.addEventListener("abort", () => resolve(null), { once: true });
+      }),
+    ]);
+    if (delta === null) {
+      if (signal?.aborted) winner.attempt.cancel();
+      break;
+    }
     full += delta;
     onDelta(delta);
   }
@@ -781,6 +817,13 @@ function textResponse(text: string): Response {
  * resolves (persistence happens inside run, before close, so the
  * stored reply matches what the client received).
  */
+interface ChatResponder {
+  stage: (stage: ChatStreamStage) => void;
+  delta: (text: string) => void;
+  done: () => void;
+  error: (code: string, message: string) => void;
+}
+
 function streamResponse(
   run: (emit: (text: string) => void) => Promise<void>
 ): Response {
@@ -789,8 +832,11 @@ function streamResponse(
     async start(controller) {
       try {
         await run((text) => controller.enqueue(encoder.encode(text)));
+      } catch {
+        // Client stopped or connection dropped. Generation observes
+        // req.signal separately; closing an aborted stream is enough.
       } finally {
-        controller.close();
+        try { controller.close(); } catch { /* already closed */ }
       }
     },
   });
@@ -798,6 +844,42 @@ function streamResponse(
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "no-cache",
+    },
+  });
+}
+
+/** NDJSON v1: received is emitted before auth/context work so the
+ *  phone can replace its generic spinner with truthful stages. */
+function ndjsonResponse(
+  run: (responder: ChatResponder) => Promise<void>
+): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (text: string) => {
+        try { controller.enqueue(encoder.encode(text)); } catch { /* stopped */ }
+      };
+      const responder: ChatResponder = {
+        stage: (stage) => send(encodeChatStreamEvent({ type: "stage", stage })),
+        delta: (text) => { if (text) send(encodeChatStreamEvent({ type: "delta", text })); },
+        done: () => send(encodeChatStreamEvent({ type: "done" })),
+        error: (code, message) => send(encodeChatStreamEvent({ type: "error", code, message })),
+      };
+      try {
+        responder.stage("received");
+        await run(responder);
+      } catch {
+        responder.error("stream_failed", "Reply stream failed. Please try again.");
+      } finally {
+        try { controller.close(); } catch { /* already closed */ }
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Chat-Stream-Protocol": CHAT_STREAM_PROTOCOL,
     },
   });
 }
@@ -978,10 +1060,16 @@ async function handleCoach(
   replyLanguage: string | null,
   isApp: boolean,
   pricing: AppPricing | null,
-  stream: boolean
-): Promise<NextResponse | Response> {
-  const premiumDeny = () =>
-    NextResponse.json({ error: "coach_premium" }, { status: 403 });
+  stream: boolean,
+  responder?: ChatResponder
+): Promise<NextResponse | Response | void> {
+  const premiumDeny = () => {
+    if (responder) {
+      responder.error("coach_premium", "Coach is part of Premium, your plan could not be verified.");
+      return;
+    }
+    return NextResponse.json({ error: "coach_premium" }, { status: 403 });
+  };
 
   // Auth + entitlement, server-side only (mirrors /api/coach): a
   // valid Bearer token whose profile has is_premium exactly true.
@@ -1017,6 +1105,10 @@ async function handleCoach(
 
   const message = typeof body.message === "string" ? body.message.trim() : "";
   if (!message || message.length > 800) {
+    if (responder) {
+      responder.error("invalid_message", "Ask a question about the app (up to 800 characters).");
+      return;
+    }
     return NextResponse.json(
       { error: "Ask a question about the app (up to 800 characters)." },
       { status: 400 }
@@ -1036,6 +1128,11 @@ async function handleCoach(
   if ((count ?? 0) >= COACH_DAILY_CAP) {
     // Stream mode speaks plain text only — a JSON body here would
     // land in the chat verbatim.
+    if (responder) {
+      responder.delta(COACH_CAP_REPLY);
+      responder.done();
+      return;
+    }
     if (stream) return textResponse(COACH_CAP_REPLY);
     return NextResponse.json({ reply: COACH_CAP_REPLY }, { status: 200 });
   }
@@ -1057,15 +1154,22 @@ async function handleCoach(
     await admin
       .from("chat_messages")
       .insert({ user_id: userId, role: "assistant", content: reply });
+    if (responder) {
+      responder.stage("writing");
+      responder.delta(reply);
+      responder.done();
+      return;
+    }
     if (stream) return streamResponse(async (emit) => emit(reply));
     return NextResponse.json({ reply });
   }
 
-  const context = await buildCoachContext(
-    admin,
-    userId,
-    parseCoachSnapshot(body.coachSnapshot)
-  ).catch(() => "");
+  responder?.stage("checking_tasks");
+  const snapshot = parseCoachSnapshot(body.coachSnapshot);
+  responder?.stage("reading_plan");
+  const context = await buildCoachContext(admin, userId, snapshot).catch(
+    () => ""
+  );
   // Scraped-methods retrieval (Slice 5): when the question matches
   // public looksmaxxing guides, their summaries ride along in the
   // prompt with source URLs for citation. No match → no block →
@@ -1103,9 +1207,31 @@ async function handleCoach(
   // assembled reply is persisted before the stream closes, exactly
   // like the JSON path; the busy fallback is not persisted either
   // way.
+  if (responder) {
+    responder.stage("writing");
+    const reply = await streamReply(
+      keys,
+      contents,
+      coachSystem,
+      (text) => responder.delta(text),
+      req.signal
+    );
+    if (req.signal.aborted) return;
+    if (reply === null) {
+      responder.delta(COACH_BUSY_REPLY);
+      responder.done();
+      return;
+    }
+    await admin
+      .from("chat_messages")
+      .insert({ user_id: userId, role: "assistant", content: reply });
+    responder.done();
+    return;
+  }
   if (stream) {
     return streamResponse(async (emit) => {
-      const reply = await streamReply(keys, contents, coachSystem, emit);
+      const reply = await streamReply(keys, contents, coachSystem, emit, req.signal);
+      if (req.signal.aborted) return;
       if (reply === null) {
         emit(COACH_BUSY_REPLY);
         return;
@@ -1140,6 +1266,7 @@ export async function POST(req: Request) {
     pricing?: unknown;
     tier?: unknown;
     stream?: unknown;
+    protocol?: unknown;
     coachSnapshot?: unknown;
   };
   try {
@@ -1157,8 +1284,41 @@ export async function POST(req: Request) {
   // current JSON behavior — the web widget and old app versions
   // never see a change.
   const stream = body.stream === true;
+  const ndjson = stream && body.protocol === CHAT_STREAM_PROTOCOL;
+  if (ndjson) {
+    return ndjsonResponse(async (responder) => {
+      await runPost(req, body, keys, stream, responder);
+    });
+  }
+  return runPost(req, body, keys, stream);
+}
 
+async function runPost(
+  req: Request,
+  body: {
+    message?: unknown;
+    history?: RawHistory;
+    mode?: unknown;
+    language?: unknown;
+    client?: unknown;
+    pricing?: unknown;
+    tier?: unknown;
+    stream?: unknown;
+    protocol?: unknown;
+    coachSnapshot?: unknown;
+  },
+  keys: string[],
+  stream: boolean,
+  responder?: ChatResponder
+): Promise<NextResponse | Response | void> {
   if (keys.length === 0) {
+    if (responder) {
+      responder.delta(
+        "Support chat is briefly unavailable. Please try again in a little while."
+      );
+      responder.done();
+      return;
+    }
     if (stream) {
       return textResponse(
         "Support chat is briefly unavailable — please try again in a little while."
@@ -1195,12 +1355,17 @@ export async function POST(req: Request) {
       replyLanguage,
       isApp,
       pricing,
-      stream
+      stream,
+      responder
     );
   }
 
   const message = typeof body.message === "string" ? body.message.trim() : "";
   if (!message || message.length > 800) {
+    if (responder) {
+      responder.error("invalid_message", "Ask a question about the app (up to 800 characters).");
+      return;
+    }
     return NextResponse.json(
       { error: "Ask a question about the app (up to 800 characters)." },
       { status: 400 }
@@ -1210,14 +1375,15 @@ export async function POST(req: Request) {
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   if (overCap(ip)) {
-    return NextResponse.json(
-      {
-        reply: isApp
-          ? "You've hit today's support chat limit on this connection. The Vault covers most questions — and if you're Pro, the Coach tab can help with your plan."
-          : "You've hit today's support chat limit on this connection. The guides at /guides cover most questions, and the Coach in your dashboard can help with your plan.",
-      },
-      { status: 200 }
-    );
+    const reply = isApp
+      ? "You've hit today's support chat limit on this connection. The Vault covers most questions, and if you're Pro, the Coach tab can help with your plan."
+      : "You've hit today's support chat limit on this connection. The guides at /guides cover most questions, and the Coach in your dashboard can help with your plan.";
+    if (responder) {
+      responder.delta(reply);
+      responder.done();
+      return;
+    }
+    return NextResponse.json({ reply }, { status: 200 });
   }
 
   const contents = [
@@ -1229,6 +1395,7 @@ export async function POST(req: Request) {
   // pricing, in-app links). Web callers keep the website prompt.
   // Both carry the standing no-trial rule; no setting can make
   // Max quote a free trial.
+  responder?.stage("checking_guide");
   const system = isApp ? buildAppSystem(pricing, tier) : SYSTEM;
 
   // The app-selected reply language goes LAST, after every other
@@ -1241,16 +1408,31 @@ export async function POST(req: Request) {
   // panel streams too, so Max answers word by word there as well).
   if (stream) {
     const busy = isApp
-      ? "I'm having trouble answering right now — try again in a moment. Meanwhile the Vault covers most how-to questions."
-      : "I'm having trouble answering right now — try again in a moment. Meanwhile /guides covers most how-to questions.";
+      ? "I'm having trouble answering right now. Try again in a moment. Meanwhile the Vault covers most how-to questions."
+      : "I'm having trouble answering right now. Try again in a moment. Meanwhile /guides covers most how-to questions.";
+    if (responder) {
+      responder.stage("writing");
+      const reply = await streamReply(
+        keys,
+        contents,
+        systemWithLanguage,
+        (text) => responder.delta(text),
+        req.signal
+      );
+      if (req.signal.aborted) return;
+      if (reply === null) responder.delta(busy);
+      responder.done();
+      return;
+    }
     return streamResponse(async (emit) => {
       const reply = await streamReply(
         keys,
         contents,
         systemWithLanguage,
-        emit
+        emit,
+        req.signal
       );
-      if (reply === null) emit(busy);
+      if (reply === null && !req.signal.aborted) emit(busy);
     });
   }
 
