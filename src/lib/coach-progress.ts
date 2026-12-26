@@ -65,6 +65,9 @@ export interface CoachSnapshot {
     startedAt: string;
     updatedAt: string;
     queuedOffline: boolean;
+    phase?: string;
+    todayReadyAt?: string | null;
+    weeklyStatus?: string;
   } | null;
   meal: MealDaySummary | null;
   targets: {
@@ -144,6 +147,9 @@ export function parseCoachSnapshot(raw: unknown): CoachSnapshot | null {
         startedAt: iso(j.startedAt),
         updatedAt: iso(j.updatedAt),
         queuedOffline: j.queuedOffline === true,
+        phase: cleanText(j.phase, 40),
+        todayReadyAt: iso(j.todayReadyAt) || null,
+        weeklyStatus: cleanText(j.weeklyStatus, 20),
       };
     })(),
   };
@@ -405,7 +411,8 @@ export function buildCoachProgressRecord(input: CoachProgressInput): string {
     if (job.status === "queued" || job.status === "running") {
       lines.push(`- PLAN JOB STATUS: ${job.queuedOffline ? "QUEUED OFFLINE" : "BUILDING NOW"}${job.startedAt ? `, started ${job.startedAt}` : ""}. Intake status ${job.intakeStatus || "unknown"}. ${firstPlan ? "This is the first personal plan. Any older plan and its tasks are NOT final and must never be described as built or locked." : "The current plan stays until the replacement is ready."} Coach will message when it is ready. Never invent a percent or stage.`);
     } else if (job.status === "succeeded") {
-      lines.push(`- PLAN JOB STATUS: BUILT${job.updatedAt ? `, finished ${job.updatedAt}` : ""}. Intake status ${job.intakeStatus || "unknown"}.`);
+      const refining = job.weeklyStatus === "queued" || job.weeklyStatus === "running";
+      lines.push(`- PLAN JOB STATUS: TODAY READY${job.todayReadyAt ? ` since ${job.todayReadyAt}` : ""}. Today's visible plan is final and usable now.${refining ? " Weekly anchors are still refining in the background; that never blocks today, so never say today is still building." : job.weeklyStatus === "failed" ? " Background weekly refinement needs a later retry; today stays valid." : ""} Intake status ${job.intakeStatus || "unknown"}.`);
     } else {
       lines.push(`- PLAN JOB STATUS: FAILED${job.updatedAt ? ` at ${job.updatedAt}` : ""}. Intake status ${job.intakeStatus || "unknown"}. Say it needs another try. Never claim the new plan is built.`);
     }
@@ -554,6 +561,6 @@ export const COACH_PROGRESS_RULES = `REAL PROGRESS RULES (override any demo or h
 - When progress or the plan comes up, use the REAL PROGRESS RECORD: latest scan date with PSL and Potential, the previous scan date and the exact change when one exists, and today's ticked count.
 - Name the real unticked tasks from the record when today, the plan or progress is discussed. Never substitute generic non-negotiables or invented tasks for the named unticked list.
 - Task totals are exact only when the record gives a ticked count from a complete routine snapshot, direct or persisted for that day. A PARTIAL stored tick log has no total: never say only N tasks, N unticked, or N left from recorded names, and never present recorded unticked names as the whole remaining list. Say the full live list is in Routine.
-- Plan job truth overrides old plan rows: if PLAN JOB STATUS says BUILDING NOW or QUEUED OFFLINE, answer that it is building or queued, old plan is not final for a first personal plan, and you will message when ready. Never say built, locked or active for that new plan. If FAILED, say it needs another try. If BUILT, say built.
+- Plan job truth overrides old plan rows: if PLAN JOB STATUS says BUILDING NOW or QUEUED OFFLINE, answer that today is building or queued, old plan is not final for a first personal plan, and you will message when ready. Never say built, locked or active for that new plan. If TODAY READY, today is built and usable even while weekly anchors refine in the background; never say today is still building. If FAILED, say it needs another try.
 - Meal and water worth comes from the logged record only: calories, protein, carbs, fat, sodium, fibre and water as logged, against targets only when the record shows targets. A partial meal log is partial, never under-eating.`;
 
