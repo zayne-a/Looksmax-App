@@ -15,18 +15,18 @@ import { SUPPORT_AVATAR } from "@/lib/support-avatar";
 
 type Msg = { role: "user" | "model"; content: string };
 
-const QUICK = [
-  "How does the scan work?",
-  "What do I get for free?",
-  "How much is Pro?",
-  "Why do photo warnings appear?",
-  "Is the meal tracker live?",
-  "What is in the Vault?",
-  "How can I earn with the creator program?",
+const QUICK: { label: string; send: string }[] = [
+  { label: "How does the scan work?", send: "How does the scan work?" },
+  { label: "What do I get for free?", send: "What do I get for free?" },
+  { label: "How much is Pro?", send: "How much is Pro?" },
+  {
+    label: "Earn as a creator",
+    send: "How can I earn with the creator program?",
+  },
 ];
 
 const GREETING =
-  "Hey, I'm Max, MewMax support. Ask me about the AI PSL scan, free vs Pro, pricing, your daily plan, the Vault, or the creator program.";
+  "Hey, I am Max, MewMax support. Ask me about the scan, free vs Pro, pricing, or earning as a creator. Your personal Coach lives inside Pro.";
 
 
 /* Render an assistant message in Max's formatted voice (2026-10-22):
@@ -60,7 +60,7 @@ function linkify(text: string, keyBase: string): ReactNode[] {
   while ((m = LINK_RE.exec(text)) !== null) {
     if (m.index > last) parts.push(stripMarks(text.slice(last, m.index)));
     const anchorCls =
-      "font-semibold text-gold-deep underline decoration-gold-deep/50 underline-offset-2 transition hover:text-bone";
+      "font-semibold text-[#b9f4cd] underline decoration-[#b9f4cd]/50 underline-offset-2 transition hover:text-white";
     if (m[1] && m[2]) {
       parts.push(
         <a
@@ -122,8 +122,8 @@ function renderInline(text: string, keyBase: string): ReactNode[] {
         key={`${keyBase}-b${k++}`}
         className={
           statLike
-            ? "rounded bg-gold/25 px-1 py-px font-bold text-bone"
-            : "font-bold text-bone"
+            ? "font-bold text-[#b9f4cd]"
+            : "font-bold text-white"
         }
       >
         {linkify(inner, `${keyBase}-bi${k}`)}
@@ -139,7 +139,7 @@ function renderInline(text: string, keyBase: string): ReactNode[] {
 const isLabel = (label: string) =>
   (label.match(/[A-Z]/g) ?? []).length >= 2;
 
-const LABEL_CLS = "font-semibold uppercase tracking-wide text-gold-soft";
+const LABEL_CLS = "font-semibold uppercase tracking-wide text-[#b9f4cd]";
 
 function renderRichText(text: string): ReactNode {
   try {
@@ -206,9 +206,18 @@ export default function SupportChat() {
   // Homepage only — Max is completely absent everywhere else.
   if (!onHome) return null;
 
-  const close = () => {
+  const minimise = () => {
     setView("closing");
     closeTimer.current = window.setTimeout(() => setView("closed"), 190);
+  };
+
+  const close = () => {
+    minimise();
+    closeTimer.current = window.setTimeout(() => {
+      setView("closed");
+      setMsgs([]);
+      setInput("");
+    }, 190);
   };
 
   const send = async (text: string) => {
@@ -235,7 +244,7 @@ export default function SupportChat() {
           content:
             data.reply ??
             data.error ??
-            "Something glitched — try asking that again.",
+            "Something glitched. Try asking that again.",
         },
       ]);
     } catch {
@@ -243,7 +252,7 @@ export default function SupportChat() {
         ...m,
         {
           role: "model",
-          content: "I couldn't connect just now — try again in a moment.",
+          content: "I could not connect just now. Try again in a moment.",
         },
       ]);
     } finally {
@@ -251,115 +260,173 @@ export default function SupportChat() {
     }
   };
 
+  const lastUser = [...msgs].reverse().find((m) => m.role === "user");
+  const showPriceCard =
+    msgs.length > 0 &&
+    msgs[msgs.length - 1].role === "model" &&
+    (/price|pricing|cost|how much|pro\b/i.test(lastUser?.content ?? "") ||
+      msgs[msgs.length - 1].content.includes("$4.99"));
+
+  const avatar = (size: string, ring: boolean) => (
+    <span className={`relative block shrink-0 ${size}`}>
+      <span
+        className={`block h-full w-full overflow-hidden rounded-full ${
+          ring ? "ring-2 ring-[#b9f4cd]" : ""
+        }`}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={SUPPORT_AVATAR} alt="" draggable={false} className="h-full w-full object-cover" />
+      </span>
+      {ring && (
+        <span className="absolute bottom-0 right-0 z-10 h-2.5 w-2.5 rounded-full border-2 border-[#151d17] bg-[#57d98d]" />
+      )}
+    </span>
+  );
+
   return (
     <>
       {view === "closed" && (
         <button
           onClick={() => setView("open")}
           aria-label="Ask Max, the MewMax support guide"
-          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-5 z-50 flex items-center gap-2.5 rounded-full border border-bone/15 bg-ink-2 py-2 pl-2 pr-4 shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition hover:bg-ink-3"
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-5 z-50 flex items-center gap-2.5 rounded-full border border-white/10 bg-[#151d17] py-2 pl-2 pr-4 shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition hover:bg-[#1b261e]"
         >
-          <span className="relative block h-8 w-8 shrink-0">
-            <span className="block h-full w-full overflow-hidden rounded-full">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={SUPPORT_AVATAR} alt="" draggable={false} className="h-full w-full object-cover" />
-            </span>
-            <span className="absolute bottom-0 right-0 z-10 h-2.5 w-2.5 rounded-full border-2 border-ink-2 bg-gold" />
-          </span>
-          <span className="text-sm font-semibold text-bone">Ask Max</span>
+          {avatar("h-9 w-9", true)}
+          <span className="text-sm font-semibold text-white">Ask Max</span>
         </button>
       )}
 
       {view !== "closed" && (
         <div
-          className={`fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-50 flex h-[min(560px,calc(100dvh-2.5rem))] w-[min(340px,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-bone/10 bg-ink-2 text-bone shadow-[0_24px_60px_rgba(0,0,0,0.6)] sm:right-5 ${view === "closing" ? "max-panel-out" : "max-panel-in"}`}
+          role="dialog"
+          aria-label="Max, MewMax support"
+          className={`fixed inset-x-0 bottom-0 z-50 flex h-[min(620px,88dvh)] w-full flex-col overflow-hidden rounded-t-[28px] border border-white/10 bg-[#101711] text-white shadow-[0_24px_60px_rgba(0,0,0,0.6)] sm:inset-x-auto sm:bottom-5 sm:right-5 sm:h-[min(600px,calc(100dvh-2.5rem))] sm:w-[380px] sm:rounded-[28px] ${view === "closing" ? "max-panel-out" : "max-panel-in"}`}
         >
-          <div className="flex items-center gap-3 border-b border-bone/10 px-4 py-3">
-            <span className="relative block h-10 w-10 shrink-0">
-              <span className="block h-full w-full overflow-hidden rounded-full">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={SUPPORT_AVATAR}
-                  alt="Max"
-                  className="h-full w-full object-cover"
-                />
-              </span>
-              <span className="absolute bottom-0 right-0 z-10 h-2.5 w-2.5 rounded-full border-2 border-ink-2 bg-gold" />
-            </span>
+          <div className="flex items-center gap-3 border-b border-white/[0.07] bg-[#151d17] px-4 py-3">
+            {avatar("h-11 w-11", true)}
             <div className="min-w-0 flex-1 leading-tight">
-              <p className="text-sm font-bold text-bone">Max</p>
-              <p className="text-[11px] text-bone/60">
-                MewMax support — scan, pricing, plan, Vault, fixes
+              <p className="text-[15px] font-bold text-white">Max</p>
+              <p className="text-xs text-white/55">
+                Support · scan, pricing, creator
               </p>
             </div>
             <button
+              onClick={minimise}
+              aria-label="Minimise support chat"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 text-white/60 transition hover:text-white"
+            >
+              −
+            </button>
+            <button
               onClick={close}
               aria-label="Close support chat"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-bone/15 text-bone/60 transition hover:text-bone"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 text-white/60 transition hover:text-white"
             >
               ✕
             </button>
           </div>
 
           <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-            <div className="max-w-[85%] rounded-2xl rounded-bl-md bg-ink-3 px-3.5 py-2.5 text-sm leading-relaxed text-bone">
-              {GREETING}
-            </div>
-            {msgs.map((m, i) => (
-              <div
-                key={i}
-                className={
-                  m.role === "user"
-                    ? "ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-gold/20 px-3.5 py-2.5 text-sm leading-relaxed text-bone"
-                    : "max-w-[85%] rounded-2xl rounded-bl-md bg-ink-3 px-3.5 py-2.5 text-sm leading-relaxed text-bone"
-                }
-              >
-                {m.role === "model" ? renderRichText(m.content) : m.content}
+            <div className="flex items-end gap-2">
+              {avatar("h-7 w-7", false)}
+              <div className="max-w-[85%] rounded-2xl rounded-bl-md bg-[#1b261e] px-3.5 py-2.5 text-sm leading-relaxed text-white">
+                {GREETING}
               </div>
-            ))}
-            {busy && (
-              <div className="max-w-[60%] rounded-2xl rounded-bl-md bg-ink-3 px-3.5 py-2.5 text-sm text-bone/60">
-                Max is typing…
+            </div>
+            {msgs.map((m, i) =>
+              m.role === "user" ? (
+                <div
+                  key={i}
+                  className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-[#b9f4cd] px-3.5 py-2.5 text-sm font-semibold leading-relaxed text-[#0d2416]"
+                >
+                  {m.content}
+                </div>
+              ) : (
+                <div key={i} className="flex items-end gap-2">
+                  {avatar("h-7 w-7", false)}
+                  <div className="max-w-[85%] rounded-2xl rounded-bl-md bg-[#1b261e] px-3.5 py-2.5 text-sm leading-relaxed text-white">
+                    {renderRichText(m.content)}
+                  </div>
+                </div>
+              ),
+            )}
+            {showPriceCard && !busy && (
+              <div className="ml-9 overflow-hidden rounded-2xl border border-white/10 bg-[#0c110e] text-sm">
+                <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
+                  <span className="font-semibold text-white/85">Face only app</span>
+                  <span className="font-bold text-white">$9.99<span className="font-medium text-white/50">/mo</span></span>
+                </div>
+                <div className="flex items-center justify-between border-b border-white/[0.06] px-3.5 py-2.5">
+                  <span className="font-semibold text-white/85">Food only app</span>
+                  <span className="font-bold text-white">$9.99<span className="font-medium text-white/50">/mo</span></span>
+                </div>
+                <div className="flex items-center justify-between bg-[#16211a] px-3.5 py-2.5">
+                  <span className="flex items-center gap-2 font-bold text-white">
+                    MewMax, both + Coach
+                    <span className="rounded-full bg-[#ffd84d] px-1.5 py-px text-[9px] font-black tracking-wide text-[#0d2416]">PRO</span>
+                  </span>
+                  <span className="font-bold text-[#b9f4cd]">$4.99<span className="font-medium text-white/50">/mo</span></span>
+                </div>
+                <p className="px-3.5 py-2.5 text-xs leading-relaxed text-white/50">
+                  US prices. Local pricing shows in the app. Free keeps your true PSL and Potential.
+                </p>
               </div>
             )}
-            {msgs.length === 0 && !busy && (
-              <div className="flex flex-wrap gap-2 pt-1">
-                {QUICK.map((q) => (
+            {busy && (
+              <div className="flex items-end gap-2" aria-label="Max is typing">
+                {avatar("h-7 w-7", false)}
+                <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md bg-[#1b261e] px-3.5 py-3">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#b9f4cd]" />
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#b9f4cd] [animation-delay:150ms]" />
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#b9f4cd] [animation-delay:300ms]" />
+                </div>
+              </div>
+            )}
+            {!busy && (
+              <div className="flex flex-wrap gap-2 pl-9 pt-1">
+                {QUICK.filter(
+                  (q) => !msgs.some((m) => m.role === "user" && m.content === q.send),
+                ).map((q) => (
                   <button
-                    key={q}
-                    onClick={() => void send(q)}
-                    className="rounded-full border border-gold/40 px-3 py-1.5 text-xs font-semibold text-bone transition hover:bg-gold/15"
+                    key={q.label}
+                    onClick={() => void send(q.send)}
+                    className="rounded-full border border-[#b9f4cd]/45 px-3 py-1.5 text-xs font-semibold text-[#b9f4cd] transition hover:bg-[#b9f4cd]/10"
                   >
-                    {q}
+                    {q.label}
                   </button>
                 ))}
               </div>
             )}
           </div>
 
-          <form
-            className="flex items-center gap-2 border-t border-bone/10 p-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send(input);
-            }}
-          >
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask Max about the app…"
-              maxLength={800}
-              className="h-11 flex-1 rounded-full border border-bone/15 bg-ink-3 px-4 text-sm text-bone outline-none placeholder:text-bone/45 focus:border-gold"
-            />
-            <button
-              type="submit"
-              disabled={busy || !input.trim()}
-              aria-label="Send message"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gold text-sm font-black text-ink transition disabled:opacity-40"
+          <div className="border-t border-white/[0.07] bg-[#101711] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send(input);
+              }}
             >
-              →
-            </button>
-          </form>
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Ask Max..."
+                maxLength={800}
+                aria-label="Ask Max"
+                className="h-11 flex-1 rounded-2xl border border-white/10 bg-[#151d17] px-4 text-sm text-white outline-none placeholder:text-white/40 focus:border-[#b9f4cd]/60"
+              />
+              <button
+                type="submit"
+                disabled={busy || !input.trim()}
+                className="h-11 shrink-0 rounded-full bg-[#b9f4cd] px-5 text-sm font-bold text-[#0d2416] transition disabled:opacity-40"
+              >
+                Send
+              </button>
+            </form>
+            <p className="pt-2 text-center text-[11px] text-white/45">
+              Max is support. Coach, your personal plan, is inside Pro.
+            </p>
+          </div>
         </div>
       )}
     </>
