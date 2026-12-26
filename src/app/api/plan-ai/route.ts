@@ -115,6 +115,15 @@ const KEY_COOLDOWN_MS = 60_000;
 // fails and the ladder retries.
 const MIN_TASKS_PER_SECTION = 1;
 const MIN_TASKS_TOTAL = 10;
+// Intake today is deliberately slim: exactly two tasks in each
+// section, capped context, short output. Weekly anchors refine
+// later in the background, so first plan reliability wins here.
+export const INTAKE_TODAY_TASKS_PER_SECTION = 2;
+export const INTAKE_TODAY_MAX_TOKENS = 1600;
+export const INTAKE_TODAY_PROTOCOL_CAP = 15;
+export const INTAKE_TODAY_PROFILE_CAP = 2500;
+export const INTAKE_TODAY_LEAD_ATTEMPT_MS = 12_000;
+export const INTAKE_TODAY_FALLBACK_RESERVE_MS = 18_000;
 
 const clamp = (v: number, lo: number, hi: number) =>
   Math.min(hi, Math.max(lo, v));
@@ -411,6 +420,15 @@ const DAILY_SYSTEM_PROMPT = [
   "The day is GUIDED, not a suggestion list: ordered, timed, exact — what to do, when, in what order.",
   "Every task says WHY it exists (tied to a specific score, audit fact, or check-in) and what you GET if you keep it up (the payoff line).",
   "Keep titles short (under 10 words), details concrete (what to do, how much, when), frequencies real (daily, 3x/week, weekly).",
+].join(" ");
+
+const INTAKE_TODAY_SYSTEM_PROMPT = [
+  "You are a looksmaxxing coach designing TODAY only, the first personal plan after a confirmed Coach intake.",
+  "Design exactly two tasks in each of skin, diet, exercise, style and sleep. Ten tasks total, no more.",
+  "Use only the capped scan, quiz, Coach Profile, protocol and meal context supplied. Respect allergies, medications, injuries, products, budget, dislikes and schedule exactly.",
+  "At least one task must address the named weakest fixable signal. Never invent scores or promise outcomes.",
+  "Daily habits only. No drugs, steroids, surgery, medical procedures or prescription-only recommendations.",
+  "Keep every field short and concrete: title under 8 words, detail one sentence, whyYou one sentence quoting the relevant score or intake fact.",
 ].join(" ");
 
 // Daily output budget: ~15 tasks with detail + why + payoff.
@@ -791,6 +809,90 @@ export function buildDailyUserText(
   return lines.join("\n");
 }
 
+
+/** True slim intake today prompt. No KB excerpts, no retrieved
+ * methods, no geometry dump, no yesterday list. Context is capped
+ * again server-side even if an old client sends the heavy shape. */
+export function buildIntakeTodayUserText(
+  blend: BlendInput,
+  quiz: Record<string, unknown> | null,
+  day: DayContextInput | null,
+  protocols: ProtocolPoolEntryInput[],
+  planLanguage: string | null
+): string {
+  const scores = signalScores(blend);
+  const weakest = weakestFixable(scores);
+  const lines: string[] = [
+    "Design TODAY only. Exactly 2 tasks per section, 5 sections, 10 tasks total.",
+    weakest
+      ? `WEAKEST FIXABLE SIGNAL: ${weakest}. At least one task must have addresses exactly "${weakest}", and its section should lead.`
+      : "WEAKEST FIXABLE SIGNAL: none scored. Lead with the user's stated priority.",
+    "",
+    "SCORED SIGNALS (0-100, lower is weaker):",
+  ];
+  for (const key of SIGNAL_KEYS) {
+    const entry = scores.get(key);
+    if (entry) {
+      lines.push(`- ${key}: ${entry.score}/100, ${entry.reason.slice(0, 120)}${FIXABLE[key] ? "" : " [bone, style only]"}`);
+    }
+  }
+  lines.push(
+    `Blended PSL: ${blend.blendedPsl ?? "unknown"}/8. Potential: ${blend.potential?.value ?? "unknown"}/8.`
+  );
+  if (quiz) {
+    const allowed = [
+      "gender", "age", "skinType", "hairStatus", "beardStatus", "wearsGlasses",
+      "bodyGoal", "budget", "sleepHours", "activityLevel", "dietQuality",
+      "goals", "skinConcerns",
+    ];
+    const cappedQuiz: Record<string, unknown> = {};
+    for (const key of allowed) {
+      if (quiz[key] !== undefined) cappedQuiz[key] = quiz[key];
+    }
+    lines.push("", "QUIZ, capped:", JSON.stringify(cappedQuiz).slice(0, 1200));
+  }
+  if (day?.coachProfile) {
+    lines.push("", "COACH PROFILE, capped. Respect it exactly:", day.coachProfile.slice(0, INTAKE_TODAY_PROFILE_CAP));
+  }
+  if (day?.coachSteer) lines.push("", `COACH STEER: ${day.coachSteer.slice(0, 200)}`);
+  if (day?.checkin) {
+    lines.push("", `CHECK-IN: skin ${day.checkin.skinReaction ?? "unknown"}, sleep ${day.checkin.sleepQuality ?? "unknown"}, weight ${day.checkin.weightTrend ?? "unknown"}.`);
+  }
+  if (day?.meals.length) {
+    lines.push("", "LATEST LOGGED MEAL DAY:", formatMealSummary(day.meals[0]));
+  }
+  const cappedProtocols = protocols.slice(0, INTAKE_TODAY_PROTOCOL_CAP);
+  if (cappedProtocols.length) {
+    lines.push("", "PROTOCOLS, capped. Select or adapt these first:");
+    for (const protocol of cappedProtocols) {
+      lines.push(`- [${protocol.sectionId}] ${protocol.title.slice(0, 90)}: ${protocol.detail.slice(0, 180)}`);
+    }
+  }
+  const hairStatus = typeof quiz?.hairStatus === "string" ? quiz.hairStatus : "unknown";
+  const beardStatus = typeof quiz?.beardStatus === "string" ? quiz.beardStatus : "unknown";
+  const wearsGlasses = typeof quiz?.wearsGlasses === "string" ? quiz.wearsGlasses : "unknown";
+  const gender = typeof quiz?.gender === "string" ? quiz.gender : "unknown";
+  if (hairStatus === "bald" || hairStatus === "shaved") lines.push("HARD EXCLUSION: no haircut, styling or hair-product tasks.");
+  if (gender === "female" || beardStatus === "none") lines.push("HARD EXCLUSION: no beard tasks.");
+  if (wearsGlasses === "no") lines.push("HARD EXCLUSION: no glasses or frames tasks.");
+  if (planLanguage) {
+    lines.push("", `LANGUAGE: Write all user-facing text in ${planLanguage}. Keep JSON keys, section ids and addresses in English.`);
+  }
+  lines.push(
+    "",
+    "RULES:",
+    "1. Exactly 2 tasks in each section: skin, diet, exercise, style, sleep.",
+    "2. Timed and exact today: morning skin/style, meal-time diet, training window, night sleep.",
+    "3. Each task: title, detail, frequency, whyYou, addresses. Payoff optional and short.",
+    "4. No task may clash with products, allergies, medications, injuries, budget, dislikes or schedule in the Coach Profile.",
+    "5. Return priority weakest-fixable-first.",
+    "",
+    "Return exactly this shape, nothing else:",
+    '{ "sections": [ { "id": "skin" | "diet" | "exercise" | "style" | "sleep", "title": "...", "summary": "...", "whyForYou": "...", "tasks": [ { "title": "...", "detail": "...", "frequency": "daily", "whyYou": "...", "addresses": "skinQuality", "payoff": "..." } ] } ], "priority": ["skinQuality"] }'
+  );
+  return lines.join("\n");
+}
+
 // ---------- Gemini ----------
 
 async function callGemini(
@@ -900,9 +1002,25 @@ function cleanStr(v: unknown, max: number): string | null {
  */
 /** Exported for the harness (the route's validation is
  *  unit-testable without a live call). */
+export interface PlanLadderOptions {
+  systemPrompt?: string;
+  maxOutputTokens?: number;
+  parseOptions?: ParsePlanOptions;
+  attemptTimeoutMs?: number;
+  maxLeadKeys?: number;
+  leadDeadline?: number;
+}
+
+export interface ParsePlanOptions {
+  exactTasksPerSection?: number;
+  minTasksTotal?: number;
+  maxTasksTotal?: number;
+}
+
 export function parsePlan(
   rawText: string,
-  weakest: SignalKey | null
+  weakest: SignalKey | null,
+  options: ParsePlanOptions = {}
 ): { sections: AiSection[]; priority: SignalKey[] } | null {
   let parsed: unknown;
   try {
@@ -936,7 +1054,12 @@ export function parsePlan(
     const summary = cleanStr(s.summary, 300) ?? "";
     const whyForYou = cleanStr(s.whyForYou, 300) ?? "";
     const rawTasks = s.tasks;
-    if (!Array.isArray(rawTasks) || rawTasks.length < MIN_TASKS_PER_SECTION) {
+    if (
+      !Array.isArray(rawTasks) ||
+      rawTasks.length < MIN_TASKS_PER_SECTION ||
+      (options.exactTasksPerSection !== undefined &&
+        rawTasks.length !== options.exactTasksPerSection)
+    ) {
       return null;
     }
     const tasks: AiTask[] = [];
@@ -976,7 +1099,13 @@ export function parsePlan(
   }
   // All 5 sections, enough tasks, and the weakest fixable signal
   // must be addressed by at least one task.
-  if (seen.size !== 5 || totalTasks < MIN_TASKS_TOTAL) return null;
+  if (
+    seen.size !== 5 ||
+    totalTasks < (options.minTasksTotal ?? MIN_TASKS_TOTAL) ||
+    (options.maxTasksTotal !== undefined && totalTasks > options.maxTasksTotal)
+  ) {
+    return null;
+  }
   if (!weakestAddressed) return null;
 
   const rawPriority = obj.priority;
@@ -1025,7 +1154,7 @@ async function tryAttempt(
   userText: string,
   weakest: SignalKey | null,
   timeoutMs: number,
-  geminiOpts?: { systemPrompt?: string; maxOutputTokens?: number }
+  geminiOpts?: PlanLadderOptions
 ): Promise<Attempt> {
   try {
     const res = await callGemini(
@@ -1070,7 +1199,7 @@ async function tryAttempt(
         error: "empty gemini reply",
       };
     }
-    const parsed = parsePlan(text, weakest);
+    const parsed = parsePlan(text, weakest, geminiOpts?.parseOptions);
     if (parsed === null) {
       return {
         ok: false,
@@ -1150,7 +1279,7 @@ async function runLadder(
   keys: string[],
   keyOrder: number[],
   deadline: number,
-  geminiOpts?: { systemPrompt?: string; maxOutputTokens?: number }
+  geminiOpts?: PlanLadderOptions
 ): Promise<LadderResult> {
   let lastError = "no attempt made";
   let sawLeadQuota = false;
@@ -1159,14 +1288,14 @@ async function runLadder(
   const modelTimeouts = new Map<string, number>();
   const skippedModels = new Set<string>();
   const unavailableModels = new Set<string>();
-  const leadKeys = keyOrder.slice(0, MAX_FLASH_KEYS);
+  const leadKeys = keyOrder.slice(0, geminiOpts?.maxLeadKeys ?? MAX_FLASH_KEYS);
   for (const ki of leadKeys) {
     if (leadQuotaBlown) break;
     const models = [leadModel].filter(
       (m) => !skippedModels.has(m) && !unavailableModels.has(m)
     );
     for (const model of models) {
-      const remaining = deadline - Date.now();
+      const remaining = Math.min(deadline, geminiOpts?.leadDeadline ?? deadline) - Date.now();
       if (remaining < 1_000) {
         return { ok: false, lastError, sawLeadQuota, deadlineHit: true };
       }
@@ -1175,7 +1304,7 @@ async function runLadder(
         keys[ki],
         userText,
         weakest,
-        Math.min(ATTEMPT_TIMEOUT_MS, remaining),
+        Math.min(geminiOpts?.attemptTimeoutMs ?? ATTEMPT_TIMEOUT_MS, remaining),
         geminiOpts
       );
       if (attempt.ok) {
@@ -1615,10 +1744,16 @@ export async function POST(req: NextRequest) {
             : null,
       }
     : null;
-  const isDaily = b.mode === "daily";
-  const reliabilityFirst = b.reliabilityFirst === true;
+  const isIntakeToday = b.mode === "intake-today";
+  const isDaily = b.mode === "daily" || isIntakeToday;
+  const reliabilityFirst = b.reliabilityFirst === true || isIntakeToday;
   const day = isDaily ? parseDayContext(b.day) : null;
-  const protocols = isDaily ? parseProtocolPool(b.protocols) : [];
+  const protocols = isDaily
+    ? parseProtocolPool(b.protocols).slice(
+        0,
+        isIntakeToday ? INTAKE_TODAY_PROTOCOL_CAP : MAX_PROTOCOL_ENTRIES
+      )
+    : [];
 
   const scores = signalScores(blend);
   const weakest = weakestFixable(scores);
@@ -1631,16 +1766,18 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const userText = isDaily
-    ? buildDailyUserText(
-        blend,
-        geometry,
-        quiz,
-        day,
-        protocols,
-        planLanguage
-      )
-    : buildUserText(blend, geometry, quiz, steer, planLanguage, planContext, coachProfile);
+  const userText = isIntakeToday
+    ? buildIntakeTodayUserText(blend, quiz, day, protocols, planLanguage)
+    : isDaily
+      ? buildDailyUserText(
+          blend,
+          geometry,
+          quiz,
+          day,
+          protocols,
+          planLanguage
+        )
+      : buildUserText(blend, geometry, quiz, steer, planLanguage, planContext, coachProfile);
   const now = Date.now();
   const keyOrder = orderedKeyIndexes(keys.length, now);
 
@@ -1648,9 +1785,24 @@ export async function POST(req: NextRequest) {
   // to Lite; daily leads with Lite (500 RPD — the daily
   // workhorse) and falls back to Flash. Daily also passes its
   // own system prompt + output budget.
-  const geminiOpts = isDaily
-    ? { systemPrompt: DAILY_SYSTEM_PROMPT, maxOutputTokens: DAILY_MAX_TOKENS }
-    : undefined;
+  const geminiOpts = isIntakeToday
+    ? {
+        systemPrompt: INTAKE_TODAY_SYSTEM_PROMPT,
+        maxOutputTokens: INTAKE_TODAY_MAX_TOKENS,
+        parseOptions: {
+          exactTasksPerSection: INTAKE_TODAY_TASKS_PER_SECTION,
+          minTasksTotal: INTAKE_TODAY_TASKS_PER_SECTION * 5,
+          maxTasksTotal: INTAKE_TODAY_TASKS_PER_SECTION * 5,
+        },
+        attemptTimeoutMs: INTAKE_TODAY_LEAD_ATTEMPT_MS,
+        maxLeadKeys: 2,
+        // Reserve real time for Flash fallback. Lite can use at
+        // most the first part of the deadline, never all of it.
+        leadDeadline: deadline - INTAKE_TODAY_FALLBACK_RESERVE_MS,
+      }
+    : isDaily
+      ? { systemPrompt: DAILY_SYSTEM_PROMPT, maxOutputTokens: DAILY_MAX_TOKENS }
+      : undefined;
   const result = isDaily || reliabilityFirst
     ? await runLadder(
         LITE_MODEL,
@@ -1674,7 +1826,7 @@ export async function POST(req: NextRequest) {
       );
   console.info(JSON.stringify({
     event: "plan_ai",
-    mode: isDaily ? "daily" : "weekly",
+    mode: isIntakeToday ? "intake-today" : isDaily ? "daily" : "weekly",
     reliabilityFirst,
     ok: result.ok,
     model: result.ok ? result.model : null,
@@ -1684,7 +1836,7 @@ export async function POST(req: NextRequest) {
   if (result.ok) {
     return NextResponse.json({
       ok: true,
-      mode: isDaily ? "daily" : "weekly",
+      mode: isIntakeToday ? "intake-today" : isDaily ? "daily" : "weekly",
       model: result.model,
       sections: result.sections,
       priority: result.priority,
