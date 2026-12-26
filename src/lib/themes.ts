@@ -6,13 +6,14 @@
  * lives in src/app/themes.css scoped by html[data-site-theme];
  * this file owns identity, tokens and config resolution.
  *
- * Three themes only. App Theme is primary and default, always
+ * Two themes only. App Theme is primary and default, always
  * available to switch back. Warm Mint is the editorial magazine
- * look. Clean Light is the daylight look. Removed palette ids
- * (obsidian, royal, ice, rose) resolve safely to App Theme.
+ * look. Visitor light/dark remains the separate App Theme toggle,
+ * so there is no duplicate Clean Light theme. Removed ids
+ * (clean-light, obsidian, royal, ice, rose) resolve to App Theme.
  */
 
-export type ThemeId = "app-dark" | "warm-mint" | "clean-light";
+export type ThemeId = "app-dark" | "warm-mint";
 
 export interface ThemePreset {
   id: ThemeId;
@@ -53,22 +54,6 @@ export const THEME_PRESETS: ThemePreset[] = [
       "--color-gold-deep": "#5da88c", "--color-bone": "#f3ede2",
       "--color-muted": "#b3a894",
       "--font-display": "var(--font-archivo), Georgia, serif",
-    },
-  },
-  {
-    id: "clean-light",
-    name: "Clean Light",
-    mood: "Bright, minimal, daylight. Paper background, black buttons, soft shadows.",
-    traits: ["Daylight hero", "Clean sans", "Black buttons", "Soft shadow cards"],
-    vars: {
-      "--theme-radius": "20px",
-      "--theme-density": "1.04",
-      "--color-ink": "#f7f5f0", "--color-ink-2": "#ffffff",
-      "--color-ink-3": "#efece4", "--color-ink-4": "#e3ded2",
-      "--color-gold": "#0f766e", "--color-gold-soft": "#115e59",
-      "--color-gold-deep": "#0b5a53", "--color-bone": "#171512",
-      "--color-muted": "#6b6558",
-      "--font-display": "var(--font-inter), system-ui, sans-serif",
     },
   },
 ];

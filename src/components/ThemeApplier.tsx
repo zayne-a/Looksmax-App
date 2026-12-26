@@ -16,7 +16,7 @@ import { usePathname } from "next/navigation";
  */
 const KEY = "mewmax-theme-vars";
 const PRESET_KEY = "mewmax-theme-preset";
-const THEME_IDS = ["app-dark", "warm-mint", "clean-light"];
+const THEME_IDS = ["app-dark", "warm-mint"];
 
 function apply(preset: string, vars: Record<string, string>) {
   const root = document.documentElement;

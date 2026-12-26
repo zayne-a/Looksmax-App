@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AdminGate from "@/components/admin/AdminGate";
+import { SITE_URL } from "@/lib/site-url";
 
 /**
  * /admin — MewMax control centre (2026-12-25). Cloudflare-style
@@ -760,7 +761,7 @@ function ControlCentre({ token }: { token: string }) {
                 return (
                   <div key={t.id} style={{ ...panel, padding: 14, borderColor: isSelected ? C.mint : C.border }}>
                     <div aria-hidden="true" style={{ position: "relative", height: 210, borderRadius: 12, overflow: "hidden", marginBottom: 14, background: "#0a0f0c", pointerEvents: "none" }}>
-                      <iframe title={`${t.name} miniature homepage preview`} src={`/?preview=${t.id}`}
+                      <iframe title={`${t.name} miniature homepage preview`} src={`${SITE_URL}/?preview=${t.id}`}
                         loading="lazy" tabIndex={-1}
                         style={{ width: 1200, height: 760, border: 0, transform: "scale(0.29)", transformOrigin: "top left" }} />
                     </div>
@@ -814,7 +815,7 @@ function ControlCentre({ token }: { token: string }) {
                 background: "#0a0f0c", display: "flex", justifyContent: "center" }}>
                 <iframe key={`${selected.id}-${previewDevice}`}
                   title={`${selected.name} ${previewDevice} homepage preview`}
-                  src={`/?preview=${selected.id}`}
+                  src={`${SITE_URL}/?preview=${selected.id}`}
                   style={{ border: 0, width: previewDevice === "phone" ? 390 : "100%",
                     maxWidth: "100%", height: previewDevice === "phone" ? 780 : 640 }} />
               </div>
@@ -824,7 +825,7 @@ function ControlCentre({ token }: { token: string }) {
                   style={{ ...primaryBtn, opacity: selectedLive ? 0.5 : 1 }}>
                   {selectedLive ? "This theme is live" : `Apply ${selected.name} instantly`}
                 </button>
-                <a href={`/?preview=${selected.id}`} target="_blank" rel="noreferrer"
+                <a href={`${SITE_URL}/?preview=${selected.id}`} target="_blank" rel="noreferrer"
                   style={{ color: C.mint, fontSize: 13, fontWeight: 800 }}>
                   Open private preview link
                 </a>
@@ -838,7 +839,7 @@ function ControlCentre({ token }: { token: string }) {
               <p style={{ color: C.muted, fontSize: 13, lineHeight: 1.6 }}>
                 App Theme visitors land on the primary look below. When the visitor
                 toggle is enabled, their own sun and moon choice persists for them.
-                Warm Mint and Clean Light always render as designed.
+                Warm Mint always renders as designed.
               </p>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 10 }}>
                 <button disabled={busy !== null || (data.theme.active.primary ?? "dark") === "dark"}

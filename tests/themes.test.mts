@@ -8,10 +8,10 @@ import {
   nextThemeConfig,
 } from "../src/lib/themes.ts";
 
-// Exactly three complete themes, App Theme primary default.
+// Exactly two complete themes, App Theme primary default.
 assert.deepEqual(
   THEME_PRESETS.map((t) => t.id),
-  ["app-dark", "warm-mint", "clean-light"]
+  ["app-dark", "warm-mint"]
 );
 assert.equal(DEFAULT_THEME_ID, "app-dark");
 for (const t of THEME_PRESETS) {
@@ -20,14 +20,15 @@ for (const t of THEME_PRESETS) {
 }
 
 // Removed palettes and junk fall back to App Theme.
-for (const old of ["obsidian-mint", "royal-gold", "ice-blue", "rose-noir", "", null, 42]) {
+for (const old of ["clean-light", "obsidian-mint", "royal-gold", "ice-blue", "rose-noir", "", null, 42]) {
   assert.equal(themeById(old).id, "app-dark", `fallback ${String(old)}`);
   assert.equal(isThemeId(old), false);
 }
 assert.equal(
-  resolveThemeConfig({ preset: "royal-gold", primary: "dark", version: 9 }).preset,
+  resolveThemeConfig({ preset: "clean-light", previous: "clean-light", primary: "dark", version: 9 }).preset,
   "app-dark"
 );
+assert.equal(resolveThemeConfig({ preset: "clean-light", previous: "clean-light", primary: "dark", version: 9 }).previous, "app-dark");
 assert.equal(resolveThemeConfig(null).preset, "app-dark");
 assert.equal(resolveThemeConfig(undefined).previous, "app-dark");
 // Pre-v11 config migrates to App Theme primary.
@@ -43,21 +44,21 @@ assert.deepEqual(cfg, {
 });
 
 // Apply remembers previous, rollback swaps, twice returns.
-const applied = nextThemeConfig(cfg, { type: "apply", preset: "clean-light" })!;
-assert.equal(applied.preset, "clean-light");
+const applied = nextThemeConfig(cfg, { type: "apply", preset: "app-dark" })!;
+assert.equal(applied.preset, "app-dark");
 assert.equal(applied.previous, "warm-mint");
 assert.equal(applied.version, 8);
 const rolled = nextThemeConfig(applied, { type: "rollback" })!;
 assert.equal(rolled.preset, "warm-mint");
-assert.equal(rolled.previous, "clean-light");
-assert.equal(nextThemeConfig(rolled, { type: "rollback" })!.preset, "clean-light");
+assert.equal(rolled.previous, "app-dark");
+assert.equal(nextThemeConfig(rolled, { type: "rollback" })!.preset, "app-dark");
 // Re-applying the live theme keeps rollback target intact.
 assert.equal(
   nextThemeConfig(cfg, { type: "apply", preset: "warm-mint" })!.previous,
   "app-dark"
 );
 // Unknown preset rejected, never silently switched.
-assert.equal(nextThemeConfig(cfg, { type: "apply", preset: "royal-gold" }), null);
+assert.equal(nextThemeConfig(cfg, { type: "apply", preset: "clean-light" }), null);
 assert.equal(nextThemeConfig(cfg, { type: "apply", preset: undefined }), null);
 // Visitor controls validated.
 assert.equal(nextThemeConfig(cfg, { type: "setPrimary", primary: "dark" })!.primary, "dark");

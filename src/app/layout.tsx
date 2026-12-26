@@ -117,7 +117,7 @@ export default function RootLayout({
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{if(!location.pathname.startsWith('/admin')&&!location.pathname.startsWith('/kv2')){var q=new URLSearchParams(location.search).get('preview');var ids=['app-dark','warm-mint','clean-light'];if(q&&ids.indexOf(q)>-1){document.documentElement.dataset.siteTheme=q}else{var v=JSON.parse(localStorage.getItem('mewmax-theme-vars')||'{}');for(var k in v)document.documentElement.style.setProperty(k,v[k]);var p=localStorage.getItem('mewmax-theme-preset');document.documentElement.dataset.siteTheme=ids.indexOf(p)>-1?p:'app-dark';if(Object.keys(v).length)document.documentElement.dataset.themeApplied='1'}}}catch(e){}",
+              "try{if(!location.pathname.startsWith('/admin')&&!location.pathname.startsWith('/kv2')){var q=new URLSearchParams(location.search).get('preview');var ids=['app-dark','warm-mint'];if(q&&ids.indexOf(q)>-1){document.documentElement.dataset.siteTheme=q}else{var v=JSON.parse(localStorage.getItem('mewmax-theme-vars')||'{}');for(var k in v)document.documentElement.style.setProperty(k,v[k]);var p=localStorage.getItem('mewmax-theme-preset');document.documentElement.dataset.siteTheme=ids.indexOf(p)>-1?p:'app-dark';if(Object.keys(v).length)document.documentElement.dataset.themeApplied='1'}}}catch(e){}",
           }}
         />
         <script
