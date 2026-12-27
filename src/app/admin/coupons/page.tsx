@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Card, Eyebrow } from "@/components/ui";
-import AdminGate from "@/components/admin/AdminGate";
+import { useAdmin, useAdminToken } from "@/components/admin/AdminShell";
 
 /**
  * /admin/coupons — owner-managed discount codes (2026-10-24,
@@ -31,9 +31,11 @@ const inputCls =
   "w-full rounded-lg border border-line bg-ink px-3 py-2.5 text-sm text-bone outline-none focus:border-gold";
 
 function CouponsConsole({ token }: { token: string }) {
+  const { confirm, promptText, toast } = useAdmin();
   const [coupons, setCoupons] = useState<Coupon[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [busyCode, setBusyCode] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [percent, setPercent] = useState("20");
 
@@ -59,7 +61,8 @@ function CouponsConsole({ token }: { token: string }) {
 
   const call = useCallback(
     async (method: string, body: Record<string, unknown>) => {
-      setBusy(true);
+      if (typeof body.code === "string" && method !== "POST") setBusyCode(body.code);
+      else setBusy(true);
       setStatus(null);
       try {
         const res = await fetch("/api/admin/coupons", {
@@ -85,6 +88,7 @@ function CouponsConsole({ token }: { token: string }) {
         return false;
       } finally {
         setBusy(false);
+        setBusyCode(null);
       }
     },
     [token]
@@ -98,14 +102,12 @@ function CouponsConsole({ token }: { token: string }) {
     if (ok) {
       setCode("");
       setStatus("Coupon created — it's live at the paywalls now.");
+      toast("Coupon created. It is live at the paywalls now.");
     }
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-5 py-10">
-      <Link href="/admin" className="text-sm text-muted hover:text-bone">
-        ← Admin
-      </Link>
+    <div className="mx-auto w-full max-w-3xl">
       <div className="mt-4">
         <Eyebrow>Admin</Eyebrow>
       </div>
@@ -188,12 +190,9 @@ function CouponsConsole({ token }: { token: string }) {
                   </Button>
                   <Button
                     variant="ghost"
-                    disabled={busy}
-                    onClick={() => {
-                      const next = window.prompt(
-                        `New % off for ${c.code} (1–90):`,
-                        String(c.percent_off)
-                      );
+                    disabled={busyCode === c.code}
+                    onClick={async () => {
+                      const next = await promptText({ title: `New % off for ${c.code}`, body: "Enter a whole number from 1 to 90.", initial: String(c.percent_off), confirmLabel: "Save %" });
                       if (next === null) return;
                       void call("PATCH", {
                         code: c.code,
@@ -205,10 +204,10 @@ function CouponsConsole({ token }: { token: string }) {
                   </Button>
                   <Button
                     variant="ghost"
-                    disabled={busy}
-                    onClick={() => {
-                      if (!window.confirm(`Delete ${c.code} for good?`)) return;
-                      void call("DELETE", { code: c.code });
+                    disabled={busyCode === c.code}
+                    onClick={async () => {
+                      if (!(await confirm({ title: `Delete ${c.code} for good?`, confirmLabel: "Delete", danger: true }))) return;
+                      if (await call("DELETE", { code: c.code })) toast(`${c.code} deleted.`);
                     }}
                   >
                     Delete
@@ -228,7 +227,6 @@ function CouponsConsole({ token }: { token: string }) {
 }
 
 export default function CouponsPage() {
-  return (
-    <AdminGate>{(token) => <CouponsConsole token={token} />}</AdminGate>
-  );
+  const token = useAdminToken();
+  return <CouponsConsole token={token} />;
 }
