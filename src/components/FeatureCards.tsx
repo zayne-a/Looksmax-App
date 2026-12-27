@@ -67,33 +67,40 @@ export function FeatureCards() {
 </div>
 <span className="fxchip" style={{bottom: "18px", left: "18px"}}>Same climb, <b>together</b></span></div>
 <h3>Community</h3><p>Challenges and people on the same climb. No fake counts.</p></Link>
-<Link className="fcard" href="/learn"><div className="fxvis fxlearnvis">
-<div className="fxlearnhead"><span className="fxlearnpill">46 PAGES</span><span className="fxlearncount">Page 12 of 46</span></div>
-<div className="fxlearnprogress"><i></i></div>
-<div className="fxbookwrap"><i className="fxbooklayer fxbooklayer2"></i><i className="fxbooklayer"></i><i className="fxbookmark"></i>
-<div className="fxbook">
-<div className="fxbookpage">
-<span className="fxbookkicker">LESSON 04 · SCORE</span>
-<h4>PSL scale</h4>
-<p className="fxbookdef"><b>PSL</b> rates the whole face out of 8. Most faces land near the middle.</p>
-<div className="fxbookscalehead"><span>EXAMPLE</span><b>4.6<small> / 8</small></b></div>
-<div className="fxbookscale"><i></i></div>
-<div className="fxbooklabels"><span>Average 4.0</span><span>Strong 5.5+</span><span>Elite 7.0+</span></div>
-<p className="fxbooknote"><b>7.0 is rare.</b> Every number, explained in plain words.</p>
+<Link className="fcard" href="/learn"><div className="fxvis fxlearnface">
+<img src="/images/media-generation-hero-model-0-40750a29-43ef-42da-a6ba-24f6d19307b4.webp" alt="Front face with facial structure landmarks" />
+<div className="fxlearnshade"></div>
+<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+<line x1="45" y1="16" x2="45" y2="93" stroke="rgba(234,255,241,.35)" strokeWidth=".35" strokeDasharray="1.6 1.6" vectorEffect="non-scaling-stroke" />
+<line x1="14" y1="29" x2="76" y2="29" stroke="#35c47c" strokeWidth=".45" strokeDasharray="2.4 1.8" opacity=".9" />
+<line x1="14" y1="43.5" x2="76" y2="43.5" stroke="#35c47c" strokeWidth=".45" strokeDasharray="2.4 1.8" opacity=".9" />
+<line x1="14" y1="64" x2="76" y2="64" stroke="#ffd84d" strokeWidth=".45" strokeDasharray="2.4 1.8" opacity=".95" />
+<line x1="14" y1="88.5" x2="76" y2="88.5" stroke="#ff7a66" strokeWidth=".45" strokeDasharray="2.4 1.8" opacity=".95" />
+<path d="M79 29 H82 V43.5 H79" fill="none" stroke="#35c47c" strokeWidth=".5" />
+<path d="M79 43.5 H82 V64 H79" fill="none" stroke="#ffd84d" strokeWidth=".5" />
+<path d="M79 64 H82 V88.5 H79" fill="none" stroke="#ff7a66" strokeWidth=".5" />
+<line x1="40.5" y1="52" x2="26" y2="50.2" stroke="#b9f4cd" strokeWidth=".55" />
+<line x1="50" y1="52" x2="64" y2="50.2" stroke="#b9f4cd" strokeWidth=".55" />
+<line x1="24" y1="61" x2="66" y2="61" stroke="rgba(234,255,241,.4)" strokeWidth=".35" strokeDasharray="1.6 1.6" />
+<path d="M25 72 L30 82 L45 88.5 L60 82 L65 72" fill="none" stroke="rgba(185,244,205,.75)" strokeWidth=".5" />
+<g fill="#eafff1" stroke="#0a1a10" strokeWidth=".35">
+<circle cx="29.5" cy="50.6" r="1.05" /><circle cx="40.5" cy="52" r="1.05" />
+<circle cx="50" cy="52" r="1.05" /><circle cx="60.5" cy="50.6" r="1.05" />
+<circle cx="24" cy="61" r="1.05" /><circle cx="66" cy="61" r="1.05" />
+<circle cx="45" cy="64" r="1.05" />
+<circle cx="30" cy="82" r="1.15" /><circle cx="60" cy="82" r="1.15" />
+<circle cx="45" cy="88.5" r="1.15" />
+</g>
+</svg>
+<span className="fxlearnpill">46 PAGES</span>
+<span className="fxlearntag fxlearncanthal">Canthal tilt<small>eye corner angle</small></span>
+<div className="fxlearnthirds">
+<span>UPPER<i style={{background: "#35c47c"}}></i></span>
+<span>MID<i style={{background: "#ffd84d"}}></i></span>
+<span>LOWER<i style={{background: "#ff7a66"}}></i></span>
 </div>
-<div className="fxbookpage fxbookright">
-<span className="fxbookkicker">LESSON 05</span>
-<h4>Face thirds</h4>
-<div className="fxbookthirds"><span className="fxcapsule"><i></i><i></i><i></i></span>
-<span className="fxbooktlabels"><span><i style={{background: "#35c47c"}}></i>Upper</span><span><i style={{background: "#e6b800"}}></i>Mid</span><span><i style={{background: "#ff7a66"}}></i>Lower</span></span></div>
-<div className="fxbookharmony"><b>HARMONY</b><span>How every feature fits together, not one feature alone.</span></div>
-</div>
-</div></div>
-<div className="fxlearnterms2">
-<div className="fxlearnterm2 fxlearnmint"><b>Canthal tilt</b><span>Eye corner angle</span></div>
-<div className="fxlearnterm2 fxlearngold"><b>Gonial angle</b><span>Jaw corner angle</span></div>
-<div className="fxlearnterm2 fxlearncoral"><b>Harmony</b><span>Features together</span></div>
-</div>
+<span className="fxlearnlesson"><b>LESSON 05</b>&nbsp; FACE THIRDS</span>
+<span className="fxlearntag fxlearnharmony">Harmony<small>every feature together</small></span>
 </div>
 <h3>Learn</h3><p>46 pages that teach the language behind your score.</p></Link>
 <Link className="fcard" href="/vault"><div className="fxvis">
