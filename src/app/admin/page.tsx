@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import AdminGate from "@/components/admin/AdminGate";
+import { useAdmin, useAdminToken } from "@/components/admin/AdminShell";
+import { AdminSkeleton } from "@/components/admin/ui";
 import { SITE_URL } from "@/lib/site-url";
 
 /**
@@ -141,6 +142,7 @@ function Pill({ children, color = C.mint }: { children: React.ReactNode; color?:
 }
 
 function ControlCentre({ token }: { token: string }) {
+  const { toast } = useAdmin();
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<Control | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -192,7 +194,7 @@ function ControlCentre({ token }: { token: string }) {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? `Failed ${res.status}`);
-      setNotice(
+      const notice =
         name === "warm"
           ? `Warmed ${(json.warmed ?? []).filter((w: { ok: boolean }) => w.ok).length}/${(json.warmed ?? []).length} public pages.`
           : json.subdomain
@@ -201,11 +203,14 @@ function ControlCentre({ token }: { token: string }) {
               ? `Saved. Live at ${json.url}${json.goUrl ? ` and ${json.goUrl}` : ""}`
               : name === "engine" || name === "rollback"
                 ? "Saved. New scans use the switch immediately."
-                : "Saved."
-      );
+                : "Saved.";
+      setNotice(notice);
+      toast(notice);
       await load();
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Action failed");
+      const msg = e instanceof Error ? e.message : "Action failed";
+      setNotice(msg);
+      toast(msg, "error");
     } finally { setBusy(null); }
   };
 
@@ -224,14 +229,9 @@ function ControlCentre({ token }: { token: string }) {
   );
 
   return (
-    <div style={{ background: C.bg, color: C.text, minHeight: "100vh",
-      fontFamily: "Inter, system-ui, sans-serif" }}>
-      <div style={{ maxWidth: 1220, margin: "0 auto", padding: "26px 16px 70px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, ...label, color: C.mint }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="" width={34} height={34} style={{ width: 34, height: 34, borderRadius: 9 }} />
-          <span>MewMax · Admin · Control centre</span>
-        </div>
+    <div style={{ color: C.text }}>
+      <div>
+        {!data && !error ? <AdminSkeleton rows={6} /> : null}
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "end" }}>
           <div>
             <h1 style={{ fontSize: 40, margin: "8px 0 4px", letterSpacing: -0.5 }}>Growth command</h1>
@@ -961,5 +961,6 @@ function ControlCentre({ token }: { token: string }) {
 }
 
 export default function AdminHomePage() {
-  return <AdminGate>{(token) => <ControlCentre token={token} />}</AdminGate>;
+  const token = useAdminToken();
+  return <ControlCentre token={token} />;
 }
