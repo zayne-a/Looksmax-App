@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Card, Eyebrow } from "@/components/ui";
-import AdminGate from "@/components/admin/AdminGate";
+import { useAdmin, useAdminToken } from "@/components/admin/AdminShell";
 
 /**
  * /admin/forum — moderation for the community forum (2026-10-22).
@@ -42,6 +42,7 @@ function formatDate(iso: string): string {
 }
 
 function ForumConsole({ token }: { token: string }) {
+  const { confirm, toast } = useAdmin();
   const [posts, setPosts] = useState<ForumPost[]>([]);
   const [comments, setComments] = useState<ForumComment[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -78,15 +79,7 @@ function ForumConsole({ token }: { token: string }) {
     posts.find((p) => p.id === id)?.title ?? "(post not in this list)";
 
   const remove = async (kind: "post" | "comment", id: string) => {
-    if (
-      !window.confirm(
-        kind === "post"
-          ? "Delete this post? Its comments and upvotes go with it. This cannot be undone."
-          : "Delete this comment? This cannot be undone."
-      )
-    ) {
-      return;
-    }
+    if (!(await confirm({ title: kind === "post" ? "Delete this post?" : "Delete this comment?", body: kind === "post" ? "Its comments and upvotes go with it. This cannot be undone." : "This cannot be undone.", confirmLabel: "Delete", danger: true }))) return;
     setBusyId(id);
     setStatus(null);
     try {
@@ -106,6 +99,7 @@ function ForumConsole({ token }: { token: string }) {
         return;
       }
       setStatus(kind === "post" ? "Post deleted." : "Comment deleted.");
+      toast(kind === "post" ? "Post deleted." : "Comment deleted.");
       await load();
     } catch {
       setStatus("Delete failed — check your connection.");
@@ -115,29 +109,14 @@ function ForumConsole({ token }: { token: string }) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-12 sm:py-16">
+    <div className="mx-auto w-full max-w-5xl">
       <Eyebrow>Forum · admin</Eyebrow>
       <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-bone sm:text-4xl">
         Forum moderation
       </h1>
       <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
         The newest posts and comments from the community forum in the
-        app. Deleting is permanent and immediate.{" "}
-        <Link href="/admin" className="font-semibold text-gold hover:underline">
-          Admin home →
-        </Link>{" "}
-        <Link href="/admin/content" className="font-semibold text-gold hover:underline">
-          All content →
-        </Link>{" "}
-        <Link href="/admin/users" className="font-semibold text-gold hover:underline">
-          Users &amp; Pro →
-        </Link>{" "}
-        <Link href="/admin/portal" className="font-semibold text-gold hover:underline">
-          Portal review →
-        </Link>{" "}
-        <Link href="/admin/settings" className="font-semibold text-gold hover:underline">
-          App settings →
-        </Link>
+        app. Deleting is permanent and immediate.
       </p>
 
       {status && (
@@ -225,5 +204,6 @@ function ForumConsole({ token }: { token: string }) {
 }
 
 export default function AdminForumPage() {
-  return <AdminGate>{(token) => <ForumConsole token={token} />}</AdminGate>;
+  const token = useAdminToken();
+  return <ForumConsole token={token} />;
 }
