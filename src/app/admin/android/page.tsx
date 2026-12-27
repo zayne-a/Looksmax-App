@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import AdminGate from "@/components/admin/AdminGate";
+import { useAdminToken } from "@/components/admin/AdminShell";
 
 /**
  * /admin/android — the Mewmax app running in an Android phone frame
@@ -25,11 +25,10 @@ import AdminGate from "@/components/admin/AdminGate";
  */
 export default function AndroidPreviewPage() {
   const [frameKey, setFrameKey] = useState(0);
+  const token = useAdminToken();
 
   return (
-    <AdminGate>
-      {(token) => (
-        <div className="mx-auto flex min-h-screen max-w-3xl flex-col items-center px-4 py-8">
+        <div className="mx-auto flex max-w-3xl flex-col items-center px-4 py-2">
           <h1 className="font-display text-3xl font-extrabold tracking-tight">
             Android preview
           </h1>
@@ -63,7 +62,5 @@ export default function AndroidPreviewPage() {
             </div>
           </div>
         </div>
-      )}
-    </AdminGate>
   );
 }
