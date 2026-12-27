@@ -469,7 +469,7 @@ export default function SupportChat() {
               ? { width: panelSize.width, height: panelSize.height }
               : undefined
           }
-          className={`fixed inset-x-0 bottom-0 z-50 flex h-[min(620px,88dvh)] w-full flex-col overflow-hidden rounded-t-[var(--theme-radius)] border border-[var(--color-ink-4)] bg-[var(--color-ink-2)] text-[var(--color-bone)] shadow-[0_24px_60px_rgba(0,0,0,0.6)] sm:inset-x-auto sm:bottom-5 sm:right-5 sm:rounded-[var(--theme-radius)] ${view === "closing" ? "max-panel-out" : "max-panel-in"}`}
+          className={`fixed inset-x-0 bottom-0 z-[80] flex h-[min(620px,88dvh)] w-full flex-col overflow-hidden rounded-t-[var(--theme-radius)] border border-[var(--color-ink-4)] bg-[var(--color-ink-2)] text-[var(--color-bone)] shadow-[0_24px_60px_rgba(0,0,0,0.6)] sm:inset-x-auto sm:bottom-5 sm:right-5 sm:rounded-[var(--theme-radius)] ${view === "closing" ? "max-panel-out" : "max-panel-in"}`}
         >
           {dragging && (
             <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-full bg-[var(--color-ink)] px-2 py-1 text-[11px] font-semibold text-[var(--color-gold-soft)]">
@@ -501,9 +501,9 @@ export default function SupportChat() {
             onPointerDown={(event) => startResize("corner", event)}
             onKeyDown={(event) => resizeWithKeyboard("corner", event)}
             onDoubleClick={resetSize}
-            className="group absolute left-0 top-0 z-30 hidden h-5 w-5 cursor-nwse-resize touch-none outline-none sm:block"
+            className="group absolute left-0 top-0 z-30 hidden h-8 w-8 cursor-nwse-resize touch-none outline-none sm:block"
           >
-            <span className="absolute left-1.5 top-1.5 h-2.5 w-2.5 border-l-2 border-t-2 border-[var(--color-gold-soft)] opacity-0 transition group-hover:opacity-80 group-focus-visible:opacity-100" />
+            <span className="absolute left-2 top-2 h-3 w-3 border-l-2 border-t-2 border-[var(--color-gold-soft)] opacity-0 transition group-hover:opacity-80 group-focus-visible:opacity-100" />
           </div>
           <div className="flex items-center gap-3 border-b border-[var(--color-ink-4)] bg-[var(--color-ink-3)] px-4 py-3">
             {avatar("h-11 w-11", true)}
