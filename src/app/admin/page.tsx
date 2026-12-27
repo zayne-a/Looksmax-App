@@ -151,6 +151,7 @@ function ControlCentre({ token }: { token: string }) {
   const [pageQuery, setPageQuery] = useState("");
   const [previewTheme, setPreviewTheme] = useState<string | null>(null);
   const [previewDevice, setPreviewDevice] = useState<"desktop" | "phone">("desktop");
+  const [previewMode, setPreviewMode] = useState<"light" | "dark">("dark");
   const [engine, setEngine] = useState("ai-gemini-full");
   const [rollEngine, setRollEngine] = useState("");
   const [rollPct, setRollPct] = useState(0);
@@ -718,145 +719,106 @@ function ControlCentre({ token }: { token: string }) {
         )}
 
         {data && tab === "themes" && (() => {
-          const selected =
-            data.theme.presets.find((t) => t.id === previewTheme) ??
-            data.theme.presets.find((t) => t.id === data.theme.active.preset) ??
-            data.theme.presets[0];
-          const selectedLive = selected.id === data.theme.active.preset;
+          const livePreset = data.theme.presets.find((t) => t.id === data.theme.active.preset);
+          const liveMode = data.theme.active.primary === "light" ? "light" : "dark";
           const previous = data.theme.presets.find(
             (t) => t.id === (data.theme.active.previous ?? "app-dark")
           );
+          const selected =
+            data.theme.presets.find((t) => t.id === previewTheme) ?? livePreset ?? data.theme.presets[0];
           return (
           <>
-            <div style={{ ...panel, marginBottom: 12 }}>
-              <b>Website themes</b>
-              <p style={{ color: C.muted, fontSize: 13, lineHeight: 1.6 }}>
-                Complete site designs, not colour swaps. Same content, links, pricing,
-                blog, FAQ and creator program in every theme. Only layout, hero,
-                typography, navigation, cards, buttons and footer change.
-                App Theme is primary and default. Preview first, apply instantly,
-                switch back anytime. Live now:{" "}
-                <b style={{ color: C.gold }}>
-                  {data.theme.presets.find((t) => t.id === data.theme.active.preset)?.name ?? data.theme.active.preset}
-                </b>{" "}
-                · v{data.theme.active.version}
-              </p>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 10 }}>
+            <div style={{ ...panel, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
+              <div>
+                <b>Live for visitors: {livePreset?.name ?? data.theme.active.preset} · {liveMode === "light" ? "Light" : "Dark"}</b>
+                <p style={{ color: C.muted, fontSize: 13, margin: "6px 0 0" }}>
+                  You control the theme and its colour. Visitors cannot switch themes.
+                </p>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                 <button disabled={busy !== null || !previous || previous.id === data.theme.active.preset}
                   onClick={() => void act("theme", { action: "rollbackTheme" })}
                   style={{ ...ghostBtn, opacity: previous && previous.id !== data.theme.active.preset ? 1 : 0.5 }}>
                   Rollback to {previous?.name ?? "App Theme"}
                 </button>
-                <button disabled={busy !== null || data.theme.active.preset === "app-dark"}
-                  onClick={() => void act("theme", { action: "setTheme", preset: "app-dark" })}
-                  style={{ ...ghostBtn, opacity: data.theme.active.preset === "app-dark" ? 0.5 : 1 }}>
-                  Switch back to App Theme
+                <button disabled={busy !== null}
+                  onClick={() => void act("theme", { action: "setTheme", toggleEnabled: data.theme.active.toggleEnabled === false })}
+                  style={{ ...ghostBtn, borderColor: data.theme.active.toggleEnabled !== false ? C.mint : C.border }}>
+                  Visitor light/dark toggle: {data.theme.active.toggleEnabled !== false ? "On" : "Off"}
                 </button>
               </div>
             </div>
+
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 12 }}>
               {data.theme.presets.map((t) => {
-                const active = data.theme.active.preset === t.id;
-                const isSelected = selected.id === t.id;
+                const isLiveTheme = data.theme.active.preset === t.id;
                 return (
-                  <div key={t.id} style={{ ...panel, padding: 14, borderColor: isSelected ? C.mint : C.border }}>
-                    <div aria-hidden="true" style={{ position: "relative", height: 210, borderRadius: 12, overflow: "hidden", marginBottom: 14, background: "#0a0f0c", pointerEvents: "none" }}>
-                      <iframe title={`${t.name} miniature homepage preview`} src={`${SITE_URL}/?preview=${t.id}`}
-                        loading="lazy" tabIndex={-1}
-                        style={{ width: 1200, height: 760, border: 0, transform: "scale(0.29)", transformOrigin: "top left" }} />
+                  <div key={t.id} style={{ ...panel, padding: 16, borderColor: isLiveTheme ? C.mint : C.border }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                      <b style={{ fontSize: 18 }}>{t.name}</b>
+                      {isLiveTheme ? <Pill>Live · {liveMode === "light" ? "Light" : "Dark"}</Pill> : null}
                     </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                      <b>{t.name}</b>
-                      {active ? <Pill>Live now</Pill> : t.id === "app-dark" ? <Pill>Primary</Pill> : null}
-                    </div>
-                    <p style={{ color: C.muted, fontSize: 13, lineHeight: 1.55 }}>{t.mood}</p>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "10px 0 14px" }}>
-                      {t.traits.map((trait) => (
-                        <span key={trait} style={{ border: `1px solid ${C.border}`, borderRadius: 999, padding: "4px 9px", fontSize: 11, color: C.muted }}>{trait}</span>
-                      ))}
-                    </div>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <button onClick={() => setPreviewTheme(t.id)} style={ghostBtn}
-                        aria-pressed={isSelected}>
-                        {isSelected ? "Previewing below" : "Preview"}
-                      </button>
-                      <button disabled={busy !== null || active}
-                        onClick={() => void act("theme", { action: "setTheme", preset: t.id })}
-                        style={{ background: active ? C.panel2 : C.mint,
-                          color: active ? C.muted : "#04110e", border: 0, borderRadius: 999,
-                          padding: "10px 16px", fontWeight: 900,
-                          cursor: active ? "default" : "pointer" }}>
-                        {active ? "Active theme" : busy === "theme" ? "Applying..." : "Apply instantly"}
-                      </button>
-                    </div>
+                    {(["light", "dark"] as const).map((mode) => {
+                      const isLive = isLiveTheme && liveMode === mode;
+                      return (
+                        <div key={mode} style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, padding: "10px 12px", borderRadius: 14, border: `1px solid ${isLive ? C.mint : C.border}`, background: mode === "light" ? "#f7f5ee" : "#0d120f", color: mode === "light" ? "#14161a" : "#f4f6f2" }}>
+                          <b style={{ flex: 1, fontSize: 14 }}>{mode === "light" ? "Light" : "Dark"}{isLive ? " · live" : ""}</b>
+                          <button
+                            onClick={() => { setPreviewTheme(t.id); setPreviewMode(mode); }}
+                            style={{ background: "transparent", color: "inherit", border: `1px solid ${mode === "light" ? "#d8d4c8" : "#2c3a31"}`, borderRadius: 999, padding: "8px 13px", fontWeight: 800, cursor: "pointer" }}>
+                            Preview
+                          </button>
+                          <button
+                            disabled={busy !== null || isLive}
+                            onClick={() => void act("theme", { action: "setTheme", preset: t.id, primary: mode })}
+                            style={{ background: isLive ? "transparent" : C.mint, color: isLive ? "inherit" : "#04110e", border: 0, borderRadius: 999, padding: "9px 14px", fontWeight: 900, cursor: isLive ? "default" : "pointer", opacity: busy !== null && !isLive ? 0.6 : 1 }}>
+                            {isLive ? "Applied" : `Apply ${mode}`}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 );
               })}
             </div>
+
             <div style={{ ...panel, marginTop: 12 }}>
               <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-                <div>
-                  <b>{selected.name}{selectedLive ? " · live now" : " · preview only"}</b>
-                  <p style={{ color: C.muted, fontSize: 13, margin: "6px 0 0" }}>
-                    Real homepage in this theme. Nothing changes for visitors until you apply.
-                  </p>
-                </div>
+                <b>Preview: {selected.name} · {previewMode === "light" ? "Light" : "Dark"}</b>
                 <div role="group" aria-label="Preview device" style={{ display: "flex", gap: 8 }}>
-                  {(["desktop", "phone"] as const).map((d) => (
+                  {([["desktop", "Desktop"], ["phone", "Phone"]] as const).map(([d, labelText]) => (
                     <button key={d} onClick={() => setPreviewDevice(d)} aria-pressed={previewDevice === d}
-                      style={{ ...ghostBtn, borderColor: previewDevice === d ? C.mint : C.border,
-                        color: previewDevice === d ? C.mint : C.text }}>
-                      {d === "desktop" ? "Desktop" : "Phone"}
+                      style={{ ...ghostBtn, borderColor: previewDevice === d ? C.mint : C.border, color: previewDevice === d ? C.mint : C.text }}>
+                      {labelText}
+                    </button>
+                  ))}
+                  {(["light", "dark"] as const).map((mode) => (
+                    <button key={mode} onClick={() => setPreviewMode(mode)} aria-pressed={previewMode === mode}
+                      style={{ ...ghostBtn, borderColor: previewMode === mode ? C.mint : C.border, color: previewMode === mode ? C.mint : C.text }}>
+                      {mode === "light" ? "Light" : "Dark"}
                     </button>
                   ))}
                 </div>
               </div>
-              <div style={{ marginTop: 14, borderRadius: 14, overflow: "hidden", border: `1px solid ${C.border}`,
-                background: "#0a0f0c", display: "flex", justifyContent: "center" }}>
-                <iframe key={`${selected.id}-${previewDevice}`}
-                  title={`${selected.name} ${previewDevice} homepage preview`}
-                  src={`${SITE_URL}/?preview=${selected.id}`}
-                  style={{ border: 0, width: previewDevice === "phone" ? 390 : "100%",
-                    maxWidth: "100%", height: previewDevice === "phone" ? 780 : 640 }} />
+              <div style={{ marginTop: 14, borderRadius: 14, overflow: "hidden", border: `1px solid ${C.border}`, background: previewMode === "light" ? "#fff" : "#0a0f0c", display: "flex", justifyContent: "center" }}>
+                <iframe key={`${selected.id}-${previewDevice}-${previewMode}`}
+                  title={`${selected.name} ${previewMode} ${previewDevice} homepage preview`}
+                  src={`${SITE_URL}/?preview=${selected.id}&mode=${previewMode}`}
+                  style={{ border: 0, width: previewDevice === "phone" ? 390 : "100%", maxWidth: "100%", height: previewDevice === "phone" ? 780 : 640 }} />
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 14, alignItems: "center" }}>
-                <button disabled={busy !== null || selectedLive}
-                  onClick={() => void act("theme", { action: "setTheme", preset: selected.id })}
-                  style={{ ...primaryBtn, opacity: selectedLive ? 0.5 : 1 }}>
-                  {selectedLive ? "This theme is live" : `Apply ${selected.name} instantly`}
+                <button
+                  disabled={busy !== null || (selected.id === data.theme.active.preset && previewMode === liveMode)}
+                  onClick={() => void act("theme", { action: "setTheme", preset: selected.id, primary: previewMode })}
+                  style={{ ...primaryBtn, opacity: selected.id === data.theme.active.preset && previewMode === liveMode ? 0.5 : 1 }}>
+                  {selected.id === data.theme.active.preset && previewMode === liveMode
+                    ? "This is live for visitors"
+                    : `Apply ${selected.name} ${previewMode} for visitors`}
                 </button>
-                <a href={`${SITE_URL}/?preview=${selected.id}`} target="_blank" rel="noreferrer"
+                <a href={`${SITE_URL}/?preview=${selected.id}&mode=${previewMode}`} target="_blank" rel="noreferrer"
                   style={{ color: C.mint, fontSize: 13, fontWeight: 800 }}>
-                  Open private preview link
+                  Open preview link
                 </a>
-                <span style={{ color: C.muted, fontSize: 12 }}>
-                  Preview link renders this theme for that tab only. It never saves.
-                </span>
-              </div>
-            </div>
-            <div style={{ ...panel, marginTop: 12 }}>
-              <b>Visitor light and dark</b>
-              <p style={{ color: C.muted, fontSize: 13, lineHeight: 1.6 }}>
-                App Theme visitors land on the primary look below. When the visitor
-                toggle is enabled, their own sun and moon choice persists for them.
-                Warm Mint always renders as designed.
-              </p>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 10 }}>
-                <button disabled={busy !== null || (data.theme.active.primary ?? "dark") === "dark"}
-                  onClick={() => void act("theme", { action: "setTheme", primary: "dark" })}
-                  style={{ ...ghostBtn, borderColor: (data.theme.active.primary ?? "dark") === "dark" ? C.mint : C.border }}>
-                  {(data.theme.active.primary ?? "dark") === "dark" ? "Primary: Dark app theme" : "Make dark primary"}
-                </button>
-                <button disabled={busy !== null || data.theme.active.primary === "light"}
-                  onClick={() => void act("theme", { action: "setTheme", primary: "light" })}
-                  style={{ ...ghostBtn, borderColor: data.theme.active.primary === "light" ? C.mint : C.border }}>
-                  {data.theme.active.primary === "light" ? "Primary: Light" : "Make light primary"}
-                </button>
-                <button disabled={busy !== null}
-                  onClick={() => void act("theme", { action: "setTheme", toggleEnabled: data.theme.active.toggleEnabled === false })}
-                  style={{ ...ghostBtn, borderColor: data.theme.active.toggleEnabled !== false ? C.mint : C.border }}>
-                  Visitor toggle: {data.theme.active.toggleEnabled !== false ? "Enabled" : "Disabled"}
-                </button>
               </div>
             </div>
           </>
