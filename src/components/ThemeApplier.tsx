@@ -78,6 +78,12 @@ export default function ThemeApplier() {
         // public-switcher choice so visitors see the applied theme.
         try { localStorage.removeItem("mewmax-visitor-theme"); } catch { /* ignore */ }
         apply(json.preset, json.vars);
+        if (previewing) {
+          const mode = new URLSearchParams(window.location.search).get("mode");
+          if (mode === "light" || mode === "dark") {
+            document.body.classList.toggle("light", mode === "light");
+          }
+        }
         if (!previewing) {
           applyPrimary(json);
           try {
