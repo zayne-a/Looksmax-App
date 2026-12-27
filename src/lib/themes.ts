@@ -6,14 +6,17 @@
  * lives in src/app/themes.css scoped by html[data-site-theme];
  * this file owns identity, tokens and config resolution.
  *
- * Two themes only. App Theme is primary and default, always
+ * Three themes. App Theme is primary and default, always
  * available to switch back. Warm Mint is the editorial magazine
- * look. Visitor light/dark remains the separate App Theme toggle,
- * so there is no duplicate Clean Light theme. Removed ids
- * (clean-light, obsidian, royal, ice, rose) resolve to App Theme.
+ * look. Studio (2026-12-27) is the image-led Cal AI style design
+ * over the same content: ivory or near-black, left-aligned hero,
+ * huge tilted phones, white cards, huge white space. Visitors
+ * switch themes in the header; light/dark stays a separate
+ * toggle and Studio works in both. Removed ids (clean-light,
+ * obsidian, royal, ice, rose) resolve to App Theme.
  */
 
-export type ThemeId = "app-dark" | "warm-mint";
+export type ThemeId = "app-dark" | "warm-mint" | "studio";
 
 export interface ThemePreset {
   id: ThemeId;
@@ -54,6 +57,22 @@ export const THEME_PRESETS: ThemePreset[] = [
       "--color-gold-deep": "#5da88c", "--color-bone": "#f3ede2",
       "--color-muted": "#b3a894",
       "--font-display": "var(--font-archivo), Georgia, serif",
+    },
+  },
+  {
+    id: "studio",
+    name: "Studio",
+    mood: "Image-led product look. Ivory light or near-black dark, black text, huge tilted phones, white cards.",
+    traits: ["Image-led hero", "Left-aligned type", "White cards", "Huge white space"],
+    vars: {
+      "--theme-radius": "18px",
+      "--theme-density": "1",
+      "--color-ink": "#0a0f0c", "--color-ink-2": "#101613",
+      "--color-ink-3": "#171f1a", "--color-ink-4": "#243028",
+      "--color-gold": "#35c47c", "--color-gold-soft": "#b9f5d0",
+      "--color-gold-deep": "#1d7a4d", "--color-bone": "#f4f6f2",
+      "--color-muted": "#9db3a6",
+      "--font-display": "var(--font-inter), system-ui, sans-serif",
     },
   },
 ];
