@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Card, Eyebrow } from "@/components/ui";
-import { getSupabase } from "@/lib/supabase";
 import { OWNER_ADMIN_EMAILS } from "@/lib/admin";
-import { AdminChecking } from "@/components/admin/AdminGate";
-import NotFoundExperience from "@/components/NotFoundExperience";
+import { useAdmin, useAdminToken } from "@/components/admin/AdminShell";
+import { AdminSkeleton } from "@/components/admin/ui";
 
 /**
  * /admin/users — owner admins + Pro grants (2026-10-22, Zayne's
@@ -24,7 +23,6 @@ import NotFoundExperience from "@/components/NotFoundExperience";
  * gate is only cosmetic (same pattern as /admin/content).
  */
 
-type Gate = "loading" | "denied" | "ready";
 
 interface Grant {
   email: string | null;
@@ -50,8 +48,9 @@ function formatDate(iso: string): string {
 }
 
 export default function AdminUsersPage() {
-  const [gate, setGate] = useState<Gate>("loading");
-  const [token, setToken] = useState<string | null>(null);
+  const token = useAdminToken();
+  const { confirm, toast } = useAdmin();
+  const [loaded, setLoaded] = useState(false);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [grantInput, setGrantInput] = useState("");
   const [status, setStatus] = useState<string | null>(null);
@@ -72,38 +71,11 @@ export default function AdminUsersPage() {
     }
   }, []);
 
-  // Gate: same pattern as /admin/content — session token, then a
-  // probe load; a 404 lands on the not-found state.
   useEffect(() => {
-    let live = true;
-    void (async () => {
-      const sb = getSupabase();
-      if (!sb) {
-        if (live) setGate("denied");
-        return;
-      }
-      const { data } = await sb.auth.getSession();
-      const tok = data.session?.access_token ?? null;
-      if (!tok) {
-        if (live) setGate("denied");
-        return;
-      }
-      const ok = await load(tok);
-      if (!live) return;
-      if (!ok) {
-        setGate("denied");
-        return;
-      }
-      setToken(tok);
-      setGate("ready");
-    })();
-    return () => {
-      live = false;
-    };
-  }, [load]);
+    void load(token).finally(() => setLoaded(true));
+  }, [load, token]);
 
   const grant = async () => {
-    if (!token) return;
     const value = grantInput.trim();
     if (!value) {
       setStatus("Enter an email address or a full Account ID first.");
@@ -153,15 +125,8 @@ export default function AdminUsersPage() {
   };
 
   const revoke = async (g: Grant) => {
-    if (!token) return;
     const label = g.email ?? `Account ID ${g.user_id ?? ""}`;
-    if (
-      !window.confirm(
-        `Revoke Pro for ${label}? Their account drops back to the free plan.`
-      )
-    ) {
-      return;
-    }
+    if (!(await confirm({ title: `Revoke Pro for ${label}?`, body: "Their account drops back to the free plan.", confirmLabel: "Revoke Pro", danger: true }))) return;
     setBusyGrant(g.user_id ?? g.email);
     setStatus(null);
     try {
@@ -190,12 +155,8 @@ export default function AdminUsersPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:py-16">
-      {gate === "loading" && <AdminChecking />}
-
-      {gate === "denied" && <NotFoundExperience />}
-
-      {gate === "ready" && token && (
+    <div className="mx-auto w-full max-w-4xl">
+      {!loaded ? <AdminSkeleton /> : (
         <>
       <Eyebrow>Users &amp; Pro · admin</Eyebrow>
       <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-bone sm:text-4xl">
@@ -205,22 +166,7 @@ export default function AdminUsersPage() {
         The two owner accounts below run everything — every plan free,
         full panel access, impossible to revoke. Grant Pro to any
         other email or full Account ID and it lands instantly, or
-        automatically the moment they sign up with that email.{" "}
-        <Link href="/admin" className="font-semibold text-gold hover:underline">
-          Admin home →
-        </Link>{" "}
-        <Link href="/admin/content" className="font-semibold text-gold hover:underline">
-          All content →
-        </Link>{" "}
-        <Link href="/admin/portal" className="font-semibold text-gold hover:underline">
-          Portal review queues →
-        </Link>{" "}
-        <Link href="/admin/forum" className="font-semibold text-gold hover:underline">
-          Forum →
-        </Link>{" "}
-        <Link href="/admin/settings" className="font-semibold text-gold hover:underline">
-          App settings →
-        </Link>
+        automatically the moment they sign up with that email.
       </p>
           {/* Owner admins — locked rows */}
           <h2 className="mt-10 font-display text-xl font-extrabold text-bone">
@@ -371,6 +317,116 @@ interface DirectoryUser {
   scan_count: number;
 }
 
+interface UserDetail {
+  id: string;
+  email: string | null;
+  is_premium: boolean;
+  is_admin: boolean;
+  is_owner: boolean;
+  active_plan_id: string | null;
+  profile_created_at: string;
+  auth: { created_at: string; last_sign_in_at: string | null; providers: string[]; is_anonymous: boolean } | null;
+  activity: {
+    app_opens: number; first_seen_at: string; last_seen_at: string;
+    platform: string | null; device_model: string | null; os_name: string | null;
+    os_version: string | null; app_version: string | null; language: string | null;
+    timezone: string | null; country: string | null; region: string | null; city: string | null;
+  } | null;
+  counts: { scans: number | null; coach_messages: number | null; daily_logs: number | null; checkins: number | null; plans: number | null };
+  recent_scans: { id: string; created_at: string; overall_score: number | null }[];
+  pro_grants: { email: string | null; granted_by: string | null; created_at: string }[];
+  coach_profile_updated_at: string | null;
+}
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b border-white/[0.06] py-2.5 last:border-0">
+      <span className="shrink-0 text-[11px] font-extrabold uppercase tracking-[0.14em] text-zinc-500">{label}</span>
+      <span className="min-w-0 break-words text-right text-sm font-semibold text-bone">{value}</span>
+    </div>
+  );
+}
+
+function UserDetailDrawer({ detail, loading, onClose }: { detail: UserDetail | null; loading: boolean; onClose: () => void }) {
+  const { toast } = useAdmin();
+  const fmt = (v: string | null | undefined) => (v ? new Date(v).toLocaleString("en-IN") : "Not collected yet");
+  const a = detail?.activity;
+  const place = a ? [a.city, a.region, a.country].filter(Boolean).join(", ") : "";
+  return (
+    <div className="fixed inset-0 z-[75]" role="dialog" aria-modal="true" aria-label="User detail">
+      <div className="absolute inset-0 bg-black/70" onClick={onClose} />
+      <aside className="absolute inset-y-0 right-0 flex w-[min(460px,100vw)] flex-col border-l border-white/10 bg-[#0d0d10] shadow-2xl">
+        <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-display text-lg font-extrabold text-bone">{detail?.email ?? "Guest account"}</p>
+            <p className="text-xs text-zinc-500">Full operational detail</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close user detail" className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 text-bone transition hover:border-[#5EEAD4]/50 hover:text-[#5EEAD4]">✕</button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          {loading || !detail ? (
+            <div className="animate-pulse space-y-3">
+              {Array.from({ length: 8 }).map((_, i) => <div key={i} className="h-10 rounded-xl bg-white/[0.06]" />)}
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => { void navigator.clipboard?.writeText(detail.id); toast("Account ID copied."); }}
+                className="w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-left transition hover:border-[#5EEAD4]/50"
+              >
+                <span className="block text-[11px] font-extrabold uppercase tracking-[0.14em] text-zinc-500">Supabase / Account ID · tap to copy</span>
+                <span className="mt-1 block break-all font-mono text-[13px] text-bone">{detail.id}</span>
+              </button>
+
+              <h3 className="mb-1 mt-6 font-display text-sm font-extrabold uppercase tracking-wider text-[#5EEAD4]">Activity</h3>
+              <DetailRow label="App opens" value={a ? String(a.app_opens) : "Not collected yet"} />
+              <DetailRow label="First seen" value={fmt(a?.first_seen_at ?? detail.profile_created_at)} />
+              <DetailRow label="Last seen" value={fmt(a?.last_seen_at ?? detail.auth?.last_sign_in_at)} />
+              <DetailRow label="Joined" value={fmt(detail.profile_created_at)} />
+              <DetailRow label="Last sign-in" value={fmt(detail.auth?.last_sign_in_at)} />
+              <DetailRow label="Sign-in" value={detail.auth ? (detail.auth.is_anonymous ? "Anonymous device" : detail.auth.providers.join(", ") || "Email") : "Unknown"} />
+
+              <h3 className="mb-1 mt-6 font-display text-sm font-extrabold uppercase tracking-wider text-[#5EEAD4]">Device & place</h3>
+              <DetailRow label="Platform" value={a?.platform ?? "Not collected yet"} />
+              <DetailRow label="Device" value={a?.device_model ?? "Not collected yet"} />
+              <DetailRow label="OS" value={[a?.os_name, a?.os_version].filter(Boolean).join(" ") || "Not collected yet"} />
+              <DetailRow label="App version" value={a?.app_version ?? "Not collected yet"} />
+              <DetailRow label="Language" value={a?.language ?? "Not collected yet"} />
+              <DetailRow label="Timezone" value={a?.timezone ?? "Not collected yet"} />
+              <DetailRow label="Approx. location" value={place || "Not collected yet"} />
+
+              <h3 className="mb-1 mt-6 font-display text-sm font-extrabold uppercase tracking-wider text-[#5EEAD4]">Usage</h3>
+              <DetailRow label="Face scans" value={detail.counts.scans == null ? "Unknown" : String(detail.counts.scans)} />
+              <DetailRow label="Coach messages" value={detail.counts.coach_messages == null ? "Unknown" : String(detail.counts.coach_messages)} />
+              <DetailRow label="Daily logs" value={detail.counts.daily_logs == null ? "Unknown" : String(detail.counts.daily_logs)} />
+              <DetailRow label="Check-ins" value={detail.counts.checkins == null ? "Unknown" : String(detail.counts.checkins)} />
+              <DetailRow label="Plans" value={detail.counts.plans == null ? "Unknown" : String(detail.counts.plans)} />
+              <DetailRow label="Coach profile" value={detail.coach_profile_updated_at ? `Updated ${fmt(detail.coach_profile_updated_at)}` : "None saved"} />
+              <DetailRow label="Active plan" value={detail.active_plan_id ?? "None"} />
+
+              <h3 className="mb-1 mt-6 font-display text-sm font-extrabold uppercase tracking-wider text-[#5EEAD4]">Pro & access</h3>
+              <DetailRow label="Pro" value={detail.is_premium ? "Active" : "Free"} />
+              <DetailRow label="Admin" value={detail.is_owner ? "Owner admin" : detail.is_admin ? "Admin" : "No"} />
+              <DetailRow label="Pro grants" value={detail.pro_grants.length ? detail.pro_grants.map((g) => `${fmt(g.created_at)}${g.granted_by ? ` by ${g.granted_by}` : ""}`).join(" · ") : "None recorded"} />
+
+              <h3 className="mb-2 mt-6 font-display text-sm font-extrabold uppercase tracking-wider text-[#5EEAD4]">Recent scans</h3>
+              {detail.recent_scans.length === 0 ? (
+                <p className="text-sm text-zinc-500">No scans yet.</p>
+              ) : detail.recent_scans.map((scan) => (
+                <DetailRow key={scan.id} label={new Date(scan.created_at).toLocaleDateString("en-IN")} value={scan.overall_score == null ? "Scored" : `PSL ${Number(scan.overall_score).toFixed(1)} / 8`} />
+              ))}
+              <p className="mb-4 mt-6 text-xs leading-relaxed text-zinc-500">
+                Location is coarse city, region and country from the network edge. No precise GPS and no IP address are stored.
+              </p>
+            </>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
 function UserDirectory({
   token,
   onProChanged,
@@ -383,6 +439,33 @@ function UserDirectory({
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const { confirm, toast } = useAdmin();
+  const [detail, setDetail] = useState<UserDetail | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  const openDetail = async (u: DirectoryUser) => {
+    setDetailOpen(true);
+    setDetailLoading(true);
+    setDetail(null);
+    try {
+      const res = await fetch(`/api/admin/users?detail=${encodeURIComponent(u.id)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = (await res.json().catch(() => ({}))) as { detail?: UserDetail; error?: string };
+      if (!res.ok || !json.detail) {
+        toast(json.error ?? "Could not load user detail.", "error");
+        setDetailOpen(false);
+        return;
+      }
+      setDetail(json.detail);
+    } catch {
+      toast("Could not load user detail.", "error");
+      setDetailOpen(false);
+    } finally {
+      setDetailLoading(false);
+    }
+  };
 
   const search = useCallback(
     async (term: string) => {
@@ -415,22 +498,10 @@ function UserDirectory({
   ) => {
     const label = u.email ?? `guest account ${u.id.slice(0, 8)}…`;
     if (action === "revoke") {
-      if (
-        !window.confirm(
-          `Revoke Pro for ${label}? Their account drops back to the free plan.`
-        )
-      ) {
-        return;
-      }
+      if (!(await confirm({ title: `Revoke Pro for ${label}?`, body: "Their account drops back to the free plan.", confirmLabel: "Revoke Pro", danger: true }))) return;
     }
     if (action === "remove_admin") {
-      if (
-        !window.confirm(
-          `Remove admin access for ${label}? They will no longer be able to open this panel.`
-        )
-      ) {
-        return;
-      }
+      if (!(await confirm({ title: `Remove admin access for ${label}?`, body: "They will no longer be able to open this panel.", confirmLabel: "Remove admin", danger: true }))) return;
     }
     setBusyId(u.id);
     setStatus(null);
@@ -516,8 +587,8 @@ function UserDirectory({
           users.map((u) => (
             <Card key={u.id} className="!p-4">
               <div className="flex flex-wrap items-center gap-4">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-display text-sm font-bold text-bone">
+                <button type="button" onClick={() => void openDetail(u)} className="min-w-0 flex-1 text-left" aria-label={`Open detail for ${u.email ?? "guest account"}`}>
+                  <p className="truncate font-display text-sm font-bold text-bone underline-offset-4 hover:underline">
                     {u.email ?? "Guest account"}
                   </p>
                   <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted">
@@ -536,14 +607,14 @@ function UserDirectory({
                       {u.scan_count === 1 ? "scan" : "scans"}
                     </span>
                   </p>
-                </div>
+                </button>
                 {!u.is_owner && (
                   <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     {u.is_premium ? (
                       <Button
                         variant="ghost"
                         onClick={() => void act(u, "revoke")}
-                        disabled={busyId !== null}
+                        disabled={busyId === u.id}
                         className="px-4 py-2 text-xs"
                       >
                         Revoke Pro
@@ -552,7 +623,7 @@ function UserDirectory({
                       <Button
                         variant="ghost"
                         onClick={() => void act(u, "grant")}
-                        disabled={busyId !== null}
+                        disabled={busyId === u.id}
                         className="px-4 py-2 text-xs"
                       >
                         Grant Pro
@@ -562,7 +633,7 @@ function UserDirectory({
                       <Button
                         variant="ghost"
                         onClick={() => void act(u, "remove_admin")}
-                        disabled={busyId !== null}
+                        disabled={busyId === u.id}
                         className="px-4 py-2 text-xs"
                       >
                         Remove admin
@@ -571,7 +642,7 @@ function UserDirectory({
                       <Button
                         variant="ghost"
                         onClick={() => void act(u, "make_admin")}
-                        disabled={busyId !== null}
+                        disabled={busyId === u.id}
                         className="px-4 py-2 text-xs"
                       >
                         Make admin
@@ -589,6 +660,9 @@ function UserDirectory({
           ))
         )}
       </div>
+      {detailOpen ? (
+        <UserDetailDrawer detail={detail} loading={detailLoading} onClose={() => setDetailOpen(false)} />
+      ) : null}
     </>
   );
 }
