@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { Card, Eyebrow } from "@/components/ui";
-import { RevealLite as Reveal } from "@/components/RevealLite";
+import BlogLoading from "./BlogLoading";
 import { BLOG_POSTS, BLOG_CATEGORIES } from "@/lib/blog";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -39,7 +39,7 @@ export default function BlogPage(props: {
   searchParams: Promise<{ category?: string }>;
 }) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<BlogLoading />}>
       <BlogIndex {...props} />
     </Suspense>
   );
@@ -77,7 +77,7 @@ async function BlogIndex({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <Reveal>
+      <div>
         <Eyebrow>The MewMax Blog</Eyebrow>
         <h1 className="font-display mt-3 max-w-2xl text-4xl font-extrabold tracking-tight text-bone sm:text-5xl">
           How it actually works.{" "}
@@ -120,11 +120,11 @@ async function BlogIndex({
             );
           })}
         </nav>
-      </Reveal>
+      </div>
 
       <div className="mt-12 grid gap-5 sm:grid-cols-2">
         {visible.map((p, i) => (
-          <Reveal key={p.slug} delay={i * 0.05} className="h-full">
+          <div key={p.slug} className="h-full">
             <Link href={`/blog/${p.slug}`} className="group block h-full">
               <Card className="flex h-full flex-col overflow-hidden !p-0 transition group-hover:border-gold/40">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -133,6 +133,8 @@ async function BlogIndex({
                   alt={p.heroAlt}
                   className="aspect-[40/21] w-full object-cover object-center"
                   loading={i === 0 ? "eager" : "lazy"}
+                  fetchPriority={i === 0 ? "high" : "auto"}
+                  decoding="async"
                 />
                 <div className="flex flex-1 flex-col p-5">
                   <div className="flex items-center justify-between gap-3 text-[11px] font-bold uppercase tracking-[0.18em]">
@@ -154,11 +156,11 @@ async function BlogIndex({
                 </div>
               </Card>
             </Link>
-          </Reveal>
+          </div>
         ))}
       </div>
 
-      <Reveal delay={0.1} className="mt-14">
+      <div className="mt-14">
         <Card glow className="text-center">
           <h2 className="font-display text-2xl font-extrabold text-bone">
             Scan your face. Scan your food. Ascend daily.
@@ -188,7 +190,7 @@ async function BlogIndex({
             </Link>
           </div>
         </Card>
-      </Reveal>
+      </div>
     </div>
   );
 }
