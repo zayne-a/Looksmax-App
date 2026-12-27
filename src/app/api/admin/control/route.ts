@@ -346,7 +346,7 @@ export async function POST(req: Request) {
       action === "rollbackTheme"
         ? { type: "rollback" }
         : body.preset !== undefined
-          ? { type: "apply", preset: body.preset }
+          ? { type: "apply", preset: body.preset, primary: body.primary }
           : body.primary !== undefined
             ? { type: "setPrimary", primary: body.primary }
             : { type: "setToggle", toggleEnabled: body.toggleEnabled };
