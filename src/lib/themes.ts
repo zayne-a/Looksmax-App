@@ -131,7 +131,7 @@ export function resolveThemeConfig(raw: unknown): ThemeConfig {
 }
 
 export type ThemeAction =
-  | { type: "apply"; preset: unknown }
+  | { type: "apply"; preset: unknown; primary?: unknown }
   | { type: "rollback" }
   | { type: "setPrimary"; primary: unknown }
   | { type: "setToggle"; toggleEnabled: unknown };
@@ -153,6 +153,10 @@ export function nextThemeConfig(
       return {
         ...base,
         preset: action.preset,
+        primary:
+          action.primary === "light" || action.primary === "dark"
+            ? action.primary
+            : current.primary,
         previous:
           action.preset === current.preset ? current.previous : current.preset,
       };
