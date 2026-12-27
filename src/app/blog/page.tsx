@@ -1,5 +1,6 @@
 // Blog index. Featured latest
 // post, category chips, card grid, internal links to guides/learn/creator.
+import { Suspense } from "react";
 import Link from "next/link";
 import { Card, Eyebrow } from "@/components/ui";
 import { RevealLite as Reveal } from "@/components/RevealLite";
@@ -31,8 +32,30 @@ const fmt = (iso: string) =>
     timeZone: "UTC",
   });
 
-export default function BlogPage() {
-  const [featured, ...rest] = BLOG_POSTS;
+const catSlug = (c: string) =>
+  c.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+export default function BlogPage(props: {
+  searchParams: Promise<{ category?: string }>;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <BlogIndex {...props} />
+    </Suspense>
+  );
+}
+
+async function BlogIndex({
+  searchParams,
+}: {
+  searchParams: Promise<{ category?: string }>;
+}) {
+  const { category } = await searchParams;
+  const active = BLOG_CATEGORIES.find((c) => catSlug(c) === category);
+  const visible = active
+    ? BLOG_POSTS.filter((p) => p.category === active)
+    : BLOG_POSTS;
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Blog",
@@ -65,86 +88,75 @@ export default function BlogPage() {
           creator earning and the PSL scale. Real app images, honest
           numbers, no invented proof.
         </p>
-        <div className="mt-5 flex flex-wrap gap-2">
-          {BLOG_CATEGORIES.map((c) => (
-            <span
-              key={c}
-              className="rounded-full border border-white/12 px-4 py-2 text-sm font-bold text-muted"
+        <nav aria-label="Blog categories" className="mt-5 flex flex-wrap gap-2">
+          {active ? (
+            <Link
+              href="/blog"
+              className="rounded-full border border-white/12 px-4 py-2 text-sm font-bold text-muted transition hover:border-gold/40 hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
             >
-              {c}
-            </span>
-          ))}
-        </div>
+              All posts
+            </Link>
+          ) : null}
+          {BLOG_CATEGORIES.map((c) => {
+            const inCat = BLOG_POSTS.filter((p) => p.category === c);
+            const href =
+              inCat.length === 1
+                ? `/blog/${inCat[0].slug}`
+                : `/blog?category=${catSlug(c)}`;
+            const isActive = active === c;
+            return (
+              <Link
+                key={c}
+                href={href}
+                aria-current={isActive ? "page" : undefined}
+                className={
+                  isActive
+                    ? "rounded-full border border-gold bg-gold px-4 py-2 text-sm font-bold text-ink transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+                    : "rounded-full border border-white/12 px-4 py-2 text-sm font-bold text-muted transition hover:border-gold/40 hover:text-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+                }
+              >
+                {c}
+              </Link>
+            );
+          })}
+        </nav>
       </Reveal>
 
-      {featured ? (
-        <Reveal delay={0.05} className="mt-12">
-          <Link href={`/blog/${featured.slug}`} className="group block">
-            <Card className="overflow-hidden p-0 transition group-hover:border-gold/40 sm:p-0">
-              <div className="grid sm:grid-cols-2">
+      <div className="mt-12 grid gap-5 sm:grid-cols-2">
+        {visible.map((p, i) => (
+          <Reveal key={p.slug} delay={i * 0.05} className="h-full">
+            <Link href={`/blog/${p.slug}`} className="group block h-full">
+              <Card className="flex h-full flex-col overflow-hidden !p-0 transition group-hover:border-gold/40">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={featured.hero}
-                  alt={featured.heroAlt}
-                  className="h-64 w-full object-cover sm:h-full"
-                  loading="eager"
+                  src={p.hero}
+                  alt={p.heroAlt}
+                  className="aspect-[40/21] w-full object-cover object-center"
+                  loading={i === 0 ? "eager" : "lazy"}
                 />
-                <div className="p-6 sm:p-8">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-gold">
-                    Latest · {featured.category} · {featured.readMins} min read
-                  </p>
-                  <h2 className="font-display mt-3 text-2xl font-extrabold leading-snug text-bone sm:text-3xl">
-                    {featured.title}
-                  </h2>
-                  <p className="mt-3 text-sm leading-relaxed text-muted">
-                    {featured.description}
-                  </p>
-                  <p className="mt-4 text-sm font-bold text-gold-soft">
-                    Read the post →
-                  </p>
-                  <p className="mt-2 text-xs text-muted/70">
-                    {fmt(featured.date)}
-                  </p>
-                </div>
-              </div>
-            </Card>
-          </Link>
-        </Reveal>
-      ) : null}
-
-      {rest.length ? (
-        <div className="mt-8 grid gap-4 sm:grid-cols-2">
-          {rest.map((p) => (
-            <Reveal key={p.slug}>
-              <Link href={`/blog/${p.slug}`} className="group block h-full">
-                <Card className="h-full overflow-hidden p-0 transition group-hover:border-gold/40 sm:p-0">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={p.hero}
-                    alt={p.heroAlt}
-                    className="h-44 w-full object-cover"
-                    loading="lazy"
-                  />
-                  <div className="p-5">
-                    <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-gold">
-                      {p.category} · {p.readMins} min read · {fmt(p.date)}
-                    </p>
-                    <h2 className="font-display mt-2 text-xl font-extrabold leading-snug text-bone">
-                      {p.title}
-                    </h2>
-                    <p className="mt-2 text-sm leading-relaxed text-muted">
-                      {p.description}
-                    </p>
-                    <p className="mt-3 text-sm font-bold text-gold-soft">
-                      Read the post →
-                    </p>
+                <div className="flex flex-1 flex-col p-5">
+                  <div className="flex items-center justify-between gap-3 text-[11px] font-bold uppercase tracking-[0.18em]">
+                    <span className="text-gold">
+                      {i === 0 && !active ? `Latest · ${p.category}` : p.category}
+                    </span>
+                    <span className="shrink-0 text-muted/70">{fmt(p.date)}</span>
                   </div>
-                </Card>
-              </Link>
-            </Reveal>
-          ))}
-        </div>
-      ) : null}
+                  <h2 className="font-display mt-3 line-clamp-2 text-xl font-extrabold leading-snug text-bone">
+                    {p.title}
+                  </h2>
+                  <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted">
+                    {p.description}
+                  </p>
+                  <div className="mt-auto flex items-center justify-between pt-5 text-sm">
+                    <span className="font-bold text-gold-soft">Read the post →</span>
+                    <span className="text-muted/70">{p.readMins} min read</span>
+                  </div>
+                </div>
+              </Card>
+            </Link>
+          </Reveal>
+        ))}
+      </div>
 
       <Reveal delay={0.1} className="mt-14">
         <Card glow className="text-center">

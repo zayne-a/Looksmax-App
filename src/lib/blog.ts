@@ -4,7 +4,7 @@
 // Rules: real app images only, no invented users, ratings, accuracy or
 // earnings claims, portion maths must reconcile, en-GB spelling.
 import { BLOG_IMAGES } from "@/lib/blog-images";
-import { HOME_IMAGES } from "@/lib/home-images";
+import { COACH_COVER } from "@/lib/coach-cover";
 
 export type BlogBlock =
   | { type: "p"; text: string }
@@ -39,8 +39,8 @@ export const BLOG_POSTS: BlogPost[] = [
     category: "AI Coach",
     date: "2026-12-27",
     readMins: 5,
-    hero: HOME_IMAGES.shotCoach,
-    heroAlt: "MewMax Coach chat giving the next move from the scan and routine",
+    hero: COACH_COVER,
+    heroAlt: "Coach chat answering why the jaw is hiding, with jaw and skin levers",
     keywords: [
       "AI Coach app",
       "looksmaxxing coach",
