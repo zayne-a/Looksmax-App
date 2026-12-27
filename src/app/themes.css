@@ -122,12 +122,12 @@ html[data-site-theme="studio"] .home-v11 {
 }
 html[data-site-theme="studio"] body.light .home-v11 { --h-accent2: #1d7a4d; }
 html[data-site-theme="studio"] body:not(.light) .home-v11 { --h-accent2: #5ee8b0; }
-html[data-site-theme="studio"] .home-v11 section { padding: 150px 5vw 40px; }
+html[data-site-theme="studio"] .home-v11 section { padding: 56px 5vw 28px; }
 html[data-site-theme="studio"] .home-v11 .hero {
-  text-align: left; max-width: 1440px; padding-top: 28px; padding-bottom: 24px;
+  text-align: left; max-width: 1440px; padding-top: 32px; padding-bottom: 8px;
   display: grid; grid-template-columns: minmax(430px, 1fr) minmax(540px, 1.05fr);
   column-gap: 36px; align-items: center; align-content: center;
-  grid-template-rows: auto auto auto auto; min-height: calc(100svh - 64px);
+  grid-template-rows: auto auto auto auto; min-height: 0;
 }
 html[data-site-theme="studio"] .home-v11 .hero > .eyebrow,
 html[data-site-theme="studio"] .home-v11 .hero > h1,
@@ -187,7 +187,7 @@ html[data-site-theme="studio"] .home-v11 .featuresec {
   background: transparent; border-block: 0;
 }
 html[data-site-theme="studio"] .home-v11 h2 {
-  font-size: 48px; font-weight: 500; letter-spacing: -.01em; line-height: 1.15; margin: 18px 0 34px;
+  font-size: 42px; font-weight: 500; letter-spacing: -.01em; line-height: 1.15; margin: 10px 0 24px;
 }
 html[data-site-theme="studio"] .home-v11 h3 { font-size: 20px; font-weight: 600; }
 html[data-site-theme="studio"] .home-v11 .sub { font-size: 17px; }
@@ -212,7 +212,8 @@ html[data-site-theme="studio"] .home-v11 details {
 html[data-site-theme="studio"] .home-v11 .pill {
   background: var(--s-card); border-color: var(--s-line); color: var(--s-ink);
 }
-html[data-site-theme="studio"] .home-v11 .final { padding-bottom: 90px; }
+html[data-site-theme="studio"] .home-v11 .final { padding-bottom: 48px; }
+html[data-site-theme="studio"] .home-v11 .fgrid { margin-bottom: 8px; gap: 16px; }
 html[data-site-theme="studio"] header {
   background: var(--s-head) !important; border-bottom: 0 !important;
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
@@ -228,11 +229,11 @@ html[data-site-theme="studio"] footer {
 }
 html[data-site-theme="studio"] footer .text-gold { color: var(--s-ink); }
 @media (max-width: 1023px) {
-  html[data-site-theme="studio"] .home-v11 section { padding: 110px 20px 32px; }
+  html[data-site-theme="studio"] .home-v11 section { padding: 48px 20px 24px; }
   html[data-site-theme="studio"] .home-v11 .hero {
     display: block; min-height: 0; padding-top: 26px; padding-bottom: 0;
   }
-  html[data-site-theme="studio"] .home-v11 h2 { font-size: 40px; }
+  html[data-site-theme="studio"] .home-v11 h2 { font-size: 34px; margin: 8px 0 20px; }
   html[data-site-theme="studio"] .home-v11 .hero .stores {
     flex-direction: column; align-items: flex-start;
   }
@@ -275,7 +276,7 @@ html[data-site-theme="studio"] footer .text-gold { color: var(--s-ink); }
   html[data-site-theme="studio"] .home-v11 .stage .tag { left: 2px; top: 12%; }
   html[data-site-theme="studio"] .home-v11 .float.f1 { right: -4px; top: 16%; }
   html[data-site-theme="studio"] .home-v11 .float.f2 { display: none; }
-  html[data-site-theme="studio"] .home-v11 .hero + section { padding-top: 64px; }
+  html[data-site-theme="studio"] .home-v11 .hero + section { padding-top: 36px; }
 }
 
 /* Shared: theme switch should feel instant, not animated mush. */
