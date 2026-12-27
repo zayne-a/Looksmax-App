@@ -74,12 +74,6 @@ export default function BlogPage() {
               {c}
             </span>
           ))}
-          <a
-            href="/blog/feed.xml"
-            className="rounded-full border border-white/12 px-4 py-2 text-sm font-bold text-muted transition hover:border-gold/40 hover:text-gold-soft"
-          >
-            RSS feed
-          </a>
         </div>
       </Reveal>
 
