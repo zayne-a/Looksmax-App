@@ -62,7 +62,7 @@ function StoreBadges() {
         <span><small className="block text-[11px]">Coming soon on the</small><b className="block whitespace-nowrap text-base font-semibold sm:text-lg">App Store</b></span>
       </span>
       <span className="inline-flex items-center gap-2.5 rounded-xl border border-white/20 bg-black px-3 py-2 sm:px-4 text-left leading-tight text-white">
-        <svg viewBox="0 0 512 512" aria-hidden="true" className="h-7 w-6 shrink-0"><path fill="#00d2ff" d="M96 32v448l256-224z" /><path fill="#ffe45c" d="M352 256 96 32l320 160z" opacity=".95" /><path fill="#ff6b5e" d="M352 256 96 480l320-160z" /></svg>
+        <svg viewBox="0 0 512 512" aria-hidden="true" className="h-7 w-6 shrink-0"><path fill="#4285F4" d="M151 82Q128 70 128 101v310q0 31 23 19l121-174z" /><path fill="#34A853" d="M151 82l241 156-120 18z" /><path fill="#FBBC05" d="M272 256l120-18q24 18 0 36z" /><path fill="#EA4335" d="M151 430l121-174 120 18z" /></svg>
         <span><small className="block text-[11px]">COMING SOON ON</small><b className="block whitespace-nowrap text-base font-semibold sm:text-lg">Google Play</b></span>
       </span>
     </div>
