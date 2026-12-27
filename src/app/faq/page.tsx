@@ -110,6 +110,7 @@ const SECTIONS: Section[] = [
     intro:
       "One coach that knows your scan, your answers, your meals and your progress, and builds today fresh.",
     links: [
+      ["How the AI Coach works", "/blog/how-ai-coach-works"],
       ["Guides and protocols", "/guides"],
       ["Learn PSL", "/learn"],
       ["The Vault glossary", "/vault"],

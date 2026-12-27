@@ -4,6 +4,7 @@
 // Rules: real app images only, no invented users, ratings, accuracy or
 // earnings claims, portion maths must reconcile, en-GB spelling.
 import { BLOG_IMAGES } from "@/lib/blog-images";
+import { HOME_IMAGES } from "@/lib/home-images";
 
 export type BlogBlock =
   | { type: "p"; text: string }
@@ -30,6 +31,118 @@ export type BlogPost = {
 };
 
 export const BLOG_POSTS: BlogPost[] = [
+  {
+    slug: "how-ai-coach-works",
+    title: "How the MewMax AI Coach Works",
+    description:
+      "How Coach reads your face scan, meals, tasks and the editable record it keeps about you, then gives you one clear next move and a daily plan built from your real day.",
+    category: "AI Coach",
+    date: "2026-12-27",
+    readMins: 5,
+    hero: HOME_IMAGES.shotCoach,
+    heroAlt: "MewMax Coach chat giving the next move from the scan and routine",
+    keywords: [
+      "AI Coach app",
+      "looksmaxxing coach",
+      "PSL coach",
+      "personalised daily plan",
+      "face scan coach",
+    ],
+    blocks: [
+      {
+        type: "p",
+        text: "A score tells you where you stand. It does not tell you what to do at 7 in the morning, what to eat tonight, or why your jaw looked softer today than yesterday. That is Coach's job. Coach is the part of MewMax that reads your face scan, your meals, your tasks and what it remembers about you, then gives you one clear next move and a daily plan built from your real day, not a template.",
+      },
+      { type: "h2", text: "What Coach reads" },
+      {
+        type: "list",
+        items: [
+          "Your face scan: PSL out of 8, Potential, region scores, strengths and the biggest lever between where you are and where you could be.",
+          "Your meals: calories, protein, sodium, water and the debloat check from food you actually logged.",
+          "Your tasks: exactly what is ticked and unticked today, at the times you set, including tasks you added yourself.",
+          "Your record: the audit answers and memory you can see and edit, covering goals, products, schedule, budget and limits.",
+        ],
+      },
+      {
+        type: "p",
+        text: "That combination is the whole point. A jaw lever means little until Coach knows sodium ran high yesterday and sleep was short. A skin lever means little until Coach knows which products you already use. Advice that ignores your day is just content. Advice built from your scan, your plate and your ticks is coaching.",
+      },
+      { type: "h2", text: "The audit: Coach asks before it advises" },
+      {
+        type: "p",
+        text: "When Pro starts, Coach runs a grouped audit instead of guessing: your goal and deadline, skin, hair and body, the products you use, safety limits like allergies and medication, food, training, schedule and budget. Short answers, grouped so it stays quick on a phone. Coach then audits what you already own before recommending anything, so you stop buying products that fight each other.",
+      },
+      {
+        type: "p",
+        text: "Everything Coach remembers lives in one record you can open, search and edit. Change an answer, save it, and Coach messages you with what changed and what it means for your plan. Material changes, like a new allergy or a new goal, trigger a background audit and plan rebuild. Small wording changes just update what Coach knows. Nothing hidden, and no memory you cannot correct.",
+      },
+      { type: "h2", text: "The next move, then the day" },
+      {
+        type: "steps",
+        items: [
+          [
+            "One next move",
+            "Coach names the single most useful action right now, tied to your lever and your unticked tasks, so you always know what to do next.",
+          ],
+          [
+            "Today first",
+            "Your daily plan is built for today first: skin, style, food and training tasks at real times you can edit. The week refines in the background.",
+          ],
+          [
+            "It adjusts daily",
+            "Tick tasks, log meals, rescan, and tomorrow's plan is rebuilt from what actually happened, not from what a template assumed.",
+          ],
+        ],
+      },
+      {
+        type: "p",
+        text: "Ask Coach a question and the answer comes from the same picture: your latest scan with its date against the one before, your exact ticked and unticked tasks, your meals and water. If your plan is still building, Coach says so plainly instead of pretending an old plan is final. If a build fails, Coach says that too, and your current plan stays untouched until a better one is ready.",
+      },
+      { type: "h2", text: "An example: why is my jaw hiding?" },
+      {
+        type: "p",
+        text: "Say your scan named jaw definition as a lever, yesterday's meals ran high in sodium, water was low and sleep was short. A generic app says drink water and mew. Coach connects the dots it can actually see: tonight, a low sodium dinner, water through the evening, lights out on time, and tomorrow's tasks already carry the fix. The jaw lever and the skin lever stay visible, so you know which problem each task is solving.",
+      },
+      { type: "h2", text: "What Coach will not do" },
+      {
+        type: "list",
+        items: [
+          "Invent progress. No fake streaks, no made up scores, no numbers you did not earn or log.",
+          "Recommend products generically. A product is only labelled Recommended by Coach when your audit supports it, with the reason and safety limits attached.",
+          "Hide its memory. The record Coach uses is the record you see, and you can edit or delete answers.",
+          "Replace medical advice. Coach is general guidance for appearance, routine and habits, not a doctor or dermatologist.",
+        ],
+      },
+      {
+        type: "callout",
+        title: "The honest limit",
+        text: "Coach is only as good as what it can see. Scan in plain light, log the meals you ate, tick what you did, and keep your record current. Feed it real days and the next move gets sharper. Feed it nothing and even a good coach is guessing.",
+      },
+      { type: "h2", text: "Scan, eat, tick, ascend" },
+      {
+        type: "p",
+        text: "The face scan finds the lever. The meal scan supplies the numbers that move it. Coach joins both, plus your tasks and your record, into one next move and a plan for today. That loop, repeated daily, is how a score becomes a result.",
+      },
+    ],
+    faq: [
+      [
+        "What does the MewMax AI Coach read?",
+        "Your face scan with PSL, Potential and region scores, your logged meals and water, your exact ticked and unticked tasks, and the editable audit record covering goals, products, schedule, budget and safety limits.",
+      ],
+      [
+        "Can I edit what Coach remembers?",
+        "Yes. Coach memory is one record you can open, search and edit. After you save, Coach messages you with what changed and how it affects your plan. Material changes trigger a background audit and rebuild.",
+      ],
+      [
+        "How is Coach different from generic looksmaxxing advice?",
+        "Generic advice ignores your day. Coach ties every next move to your scan lever, your meals, your tasks and your limits, so the plan changes when your real day changes.",
+      ],
+      [
+        "Does Coach recommend products?",
+        "Only from your audit. Coach first checks the products you already use, and a product is labelled Recommended by Coach only when your answers support it, with the reason and safety limits shown.",
+      ],
+    ],
+  },
   {
     slug: "how-ai-meal-scanning-works",
     title: "How AI Meal Scanning Works: Calories and Macros From One Photo",

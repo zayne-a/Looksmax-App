@@ -1,4 +1,4 @@
-// Blog index: detailed posts every few days to weekly. Featured latest
+// Blog index. Featured latest
 // post, category chips, card grid, internal links to guides/learn/creator.
 import Link from "next/link";
 import { Card, Eyebrow } from "@/components/ui";
@@ -9,7 +9,7 @@ import { SITE_URL } from "@/lib/site-url";
 export const metadata = {
   title: "Blog — MewMax",
   description:
-    "Detailed MewMax writing on AI meal scanning, macro tracking, the AI coach, community challenges, creator earning and PSL. One careful post every few days, real app images, no invented numbers.",
+    "Guides on face scanning, meal tracking, the AI Coach, community, creator earning and the PSL scale. Real app images, honest numbers, no invented proof.",
   alternates: {
     canonical: "/blog",
     types: { "application/rss+xml": "/blog/feed.xml" },
@@ -61,9 +61,9 @@ export default function BlogPage() {
           <span className="text-gold">Explained properly.</span>
         </h1>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted">
-          One detailed post every few days: meal scanning, macro tracking,
-          the AI coach, community, creator earning and the PSL scale. Real
-          app images, honest numbers, no invented proof.
+          Guides on face scanning, meal tracking, the AI Coach, community,
+          creator earning and the PSL scale. Real app images, honest
+          numbers, no invented proof.
         </p>
         <div className="mt-5 flex flex-wrap gap-2">
           {BLOG_CATEGORIES.map((c) => (

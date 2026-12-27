@@ -29,15 +29,15 @@ export function FeatureCards() {
 <div className="fxmacro fxcor"><b>34g</b><span>Fat</span></div>
 </div><span className="fxex">Example meal</span></div>
 <h3>Meal Scan</h3><p>Snap your plate. Calories, macros and debloat check in seconds.</p></Link>
-<Link className="fcard" href="/#app"><div className="fxvis">
+<Link className="fcard" href="/blog/how-ai-coach-works"><div className="fxvis">
 <div className="fxglow" style={{width: "220px", height: "220px", background: "#1d7a4d", right: "-60px", top: "-60px"}}></div>
 <div className="fxchat">
-<div className="fxmaxhead"><img src="/logo.svg" alt="" /><div><b>Max Coach</b><span>Reads your scans and meals</span></div></div>
+<div className="fxmaxhead"><img src="/logo.svg" alt="" /><div><b>Coach</b><span>Reads your scans and meals</span></div></div>
 <div className="fxbubble fxme">Why is my jaw hiding?</div>
 <div className="fxbubble fxmax">Sodium ran high yesterday and sleep was short. Tonight: low sodium dinner, water, lights out on time.</div>
 <div className="fxlevers"><span className="fxlever fxm">Jaw lever</span><span className="fxlever">Skin lever</span></div>
 </div></div>
-<h3>AI Coach</h3><p>Max reads your scans and meals, then tells you the next move.</p></Link>
+<h3>AI Coach</h3><p>Coach reads your scans and meals, then tells you the next move.</p></Link>
 <Link className="fcard" href="/guides"><div className="fxvis">
 <div className="fxglow" style={{width: "200px", height: "200px", background: "#8a6d1d", left: "-70px", bottom: "-70px"}}></div>
 <div className="fxweek"><span className="fxday fxdone">M</span><span className="fxday fxdone">T</span><span className="fxday fxdone">W</span><span className="fxday fxtoday">T</span><span className="fxday">F</span><span className="fxday">S</span><span className="fxday">S</span></div>
@@ -67,50 +67,34 @@ export function FeatureCards() {
 </div>
 <span className="fxchip" style={{bottom: "18px", left: "18px"}}>Same climb, <b>together</b></span></div>
 <h3>Community</h3><p>Challenges and people on the same climb. No fake counts.</p></Link>
-<Link className="fcard" href="/learn"><div className="fxvis">
-<div className="fxglow" style={{width: "210px", height: "210px", background: "#8a6d1d", right: "-70px", top: "-70px"}}></div>
-<span className="fxtag">46 PAGES</span>
-<div className="fxlearnwrap">
-<div className="fxscalepanel">
-<div className="fxscalehead"><b>PSL SCALE<i>Every number explained</i></b><span className="fxbig">8.0<small> / 8</small></span></div>
-<div className="fxscalebar"><div className="fxticks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span className="fxmarker"></span></div>
-<div className="fxscalelabels"><span>0 Weak</span><span>Average</span><span>Chadlite</span><span>Excellent</span></div>
+<Link className="fcard" href="/learn"><div className="fxvis fxlearnvis">
+<div className="fxlearnhead"><span className="fxlearnpill">46 PAGES</span><span className="fxlearncount">Page 12 of 46</span></div>
+<div className="fxlearnprogress"><i></i></div>
+<div className="fxbookwrap"><i className="fxbooklayer fxbooklayer2"></i><i className="fxbooklayer"></i><i className="fxbookmark"></i>
+<div className="fxbook">
+<div className="fxbookpage">
+<span className="fxbookkicker">LESSON 04 · SCORE</span>
+<h4>PSL scale</h4>
+<p className="fxbookdef"><b>PSL</b> rates the whole face out of 8. Most faces land near the middle.</p>
+<div className="fxbookscalehead"><span>EXAMPLE</span><b>4.6<small> / 8</small></b></div>
+<div className="fxbookscale"><i></i></div>
+<div className="fxbooklabels"><span>Average 4.0</span><span>Strong 5.5+</span><span>Elite 7.0+</span></div>
+<p className="fxbooknote"><b>7.0 is rare.</b> Every number, explained in plain words.</p>
 </div>
-<div className="fxlearnmid">
-<div className="fxlearnpanel"><h4>FACE THIRDS</h4><div className="fxthirdsrow">
-<svg width="52" height="82" viewBox="0 0 66 102" aria-hidden="true">
-<defs><clipPath id="faceclip"><path d="M33 3 C50 3 60 17 60 38 C60 66 49 94 33 99 C17 94 6 66 6 38 C6 17 16 3 33 3 Z"/></clipPath></defs>
-<g clipPath="url(#faceclip)">
-<rect x="0" y="0" width="66" height="34" fill="rgba(94,232,176,.34)"/>
-<rect x="0" y="34" width="66" height="34" fill="rgba(255,216,77,.34)"/>
-<rect x="0" y="68" width="66" height="34" fill="rgba(255,138,112,.36)"/>
-<line x1="0" y1="34" x2="66" y2="34" stroke="#5ee8b0" strokeWidth="2"/>
-<line x1="0" y1="68" x2="66" y2="68" stroke="#ff8a70" strokeWidth="2"/>
-</g>
-<path d="M33 3 C50 3 60 17 60 38 C60 66 49 94 33 99 C17 94 6 66 6 38 C6 17 16 3 33 3 Z" fill="none" stroke="#f2fff7" strokeWidth="2.4"/>
-<path d="M17 27 Q23 23 29 27 M37 27 Q43 23 49 27" fill="none" stroke="#f2fff7" strokeWidth="2.2" strokeLinecap="round"/>
-<ellipse cx="23" cy="38" rx="4.6" ry="2.8" fill="#f2fff7"/><ellipse cx="43" cy="38" rx="4.6" ry="2.8" fill="#f2fff7"/>
-<path d="M33 42 L30 56 Q33 59 37 56" fill="none" stroke="#f2fff7" strokeWidth="2.2" strokeLinecap="round"/>
-<path d="M24 78 Q33 83 42 78" fill="none" stroke="#f2fff7" strokeWidth="2.4" strokeLinecap="round"/>
-</svg>
-<div className="fxthirdlabels">
-<span style={{color: "#5ee8b0"}}><i style={{background: "#5ee8b0"}}></i>Upper</span>
-<span style={{color: "#ffd84d"}}><i style={{background: "#ffd84d"}}></i>Mid</span>
-<span style={{color: "#ff8a70"}}><i style={{background: "#ff8a70"}}></i>Lower</span>
-</div></div></div>
-<div className="fxlearnpanel fxharmonybox"><h4>HARMONY</h4>
-<svg width="64" height="64" viewBox="0 0 88 88" aria-hidden="true">
-<circle cx="44" cy="44" r="31" fill="none" stroke="rgba(94,232,176,.45)" strokeWidth="2.4" strokeDasharray="5 6"/>
-<path d="M44 13 L75 44 L44 75 L13 44 Z M44 13 L44 75 M13 44 L75 44" stroke="rgba(207,232,218,.4)" strokeWidth="1.6" fill="none"/>
-<circle cx="44" cy="13" r="8" fill="#5ee8b0"/><circle cx="75" cy="44" r="8" fill="#ffd84d"/>
-<circle cx="44" cy="75" r="8" fill="#ff8a70"/><circle cx="13" cy="44" r="8" fill="#f2fff7"/>
-<circle cx="44" cy="44" r="13" fill="#0c1d15" stroke="#5ee8b0" strokeWidth="2.4"/>
-<path d="M38 44 L42.5 48.5 L51 39" fill="none" stroke="#5ee8b0" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
-</svg>
-<p>How it all fits</p></div>
+<div className="fxbookpage fxbookright">
+<span className="fxbookkicker">LESSON 05</span>
+<h4>Face thirds</h4>
+<div className="fxbookthirds"><span className="fxcapsule"><i></i><i></i><i></i></span>
+<span className="fxbooktlabels"><span><i style={{background: "#35c47c"}}></i>Upper</span><span><i style={{background: "#e6b800"}}></i>Mid</span><span><i style={{background: "#ff7a66"}}></i>Lower</span></span></div>
+<div className="fxbookharmony"><b>HARMONY</b><span>How every feature fits together, not one feature alone.</span></div>
 </div>
-<div className="fxlearnterms"><span className="fxterm fxhot">Canthal tilt</span><span className="fxterm">Midface</span><span className="fxterm fxwarm">Thirds</span><span className="fxterm">Gonial angle</span><span className="fxterm fxhot">Harmony</span></div>
 </div></div>
+<div className="fxlearnterms2">
+<div className="fxlearnterm2 fxlearnmint"><b>Canthal tilt</b><span>Eye corner angle</span></div>
+<div className="fxlearnterm2 fxlearngold"><b>Gonial angle</b><span>Jaw corner angle</span></div>
+<div className="fxlearnterm2 fxlearncoral"><b>Harmony</b><span>Features together</span></div>
+</div>
+</div>
 <h3>Learn</h3><p>46 pages that teach the language behind your score.</p></Link>
 <Link className="fcard" href="/vault"><div className="fxvis">
 <div className="fxglow" style={{width: "210px", height: "210px", background: "#1d7a4d", left: "-60px", bottom: "-70px"}}></div>
