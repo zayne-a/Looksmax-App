@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LEARN } from "@/lib/learn";
+import GooglePlayMark from "@/components/GooglePlayMark";
 
 const product: [string, string][] = [
   ["How the AI scan works", "/how-the-scan-works"],
@@ -62,7 +63,7 @@ function StoreBadges() {
         <span><small className="block text-[11px]">Coming soon on the</small><b className="block whitespace-nowrap text-base font-semibold sm:text-lg">App Store</b></span>
       </span>
       <span className="inline-flex items-center gap-2.5 rounded-xl border border-white/20 bg-black px-3 py-2 sm:px-4 text-left leading-tight text-white">
-        <svg className="h-7 w-6 shrink-0" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M10 4.8C8.2 3.8 6 5.1 6 8v32c0 2.9 2.2 4.2 4 3.2L26 24Z"/><path fill="#34A853" d="M10 4.8 37.5 20.4 26 24Z"/><path fill="#FBBC04" d="M26 24l11.5-3.6c3.2 1.9 3.2 5.3 0 7.2Z"/><path fill="#EA4335" d="M10 43.2 26 24l11.5 3.6Z"/></svg>
+        <GooglePlayMark className="h-9 w-8 shrink-0" />
         <span><small className="block text-[11px]">COMING SOON ON</small><b className="block whitespace-nowrap text-base font-semibold sm:text-lg">Google Play</b></span>
       </span>
     </div>
