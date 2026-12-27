@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Card, Eyebrow } from "@/components/ui";
-import { getSupabase } from "@/lib/supabase";
 import { formatMoney, formatViews, ladderCents, type Tier } from "@/lib/portal";
-import { AdminChecking } from "@/components/admin/AdminGate";
-import NotFoundExperience from "@/components/NotFoundExperience";
+import { useAdmin, useAdminToken } from "@/components/admin/AdminShell";
+import { AdminSkeleton } from "@/components/admin/ui";
 
 /**
  * /admin/portal — review queues for the Creator Portal (2026-10-22):
@@ -17,7 +16,6 @@ import NotFoundExperience from "@/components/NotFoundExperience";
  * token; the server re-checks is_admin on every call.
  */
 
-type Gate = "loading" | "denied" | "ready";
 
 interface JoinedCreator {
   discord_username: string | null;
@@ -86,47 +84,30 @@ function CreatorChip({ creator }: { creator: JoinedCreator | null }) {
 }
 
 export default function AdminPortalPage() {
-  const [gate, setGate] = useState<Gate>("loading");
-  const [token, setToken] = useState<string | null>(null);
+  const token = useAdminToken();
+  const { toast } = useAdmin();
   const [queues, setQueues] = useState<Queues | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [tierPick, setTierPick] = useState<Record<string, Tier>>({});
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const sb = getSupabase();
-    if (!sb) {
-      setGate("denied");
-      return;
-    }
-    const { data } = await sb.auth.getSession();
-    const tok = data.session?.access_token ?? null;
-    if (!tok) {
-      setGate("denied");
-      return;
-    }
     try {
       const res = await fetch("/api/admin/portal", {
-        headers: { Authorization: `Bearer ${tok}` },
+        headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) {
-        setGate("denied");
-        return;
-      }
-      setQueues((await res.json()) as Queues);
-      setToken(tok);
-      setGate("ready");
+      if (res.ok) setQueues((await res.json()) as Queues);
+      else setQueues({ verifications: { pending: [], decided: [] }, submissions: { pending: [], decided: [] } } as unknown as Queues);
     } catch {
-      setGate("denied");
+      setQueues({ verifications: { pending: [], decided: [] }, submissions: { pending: [], decided: [] } } as unknown as Queues);
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const act = async (action: string, id: string, tier?: Tier) => {
-    if (!token) return;
     setBusyId(id);
     setError(null);
     try {
@@ -150,12 +131,8 @@ export default function AdminPortalPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-12 sm:py-16">
-      {gate === "loading" && <AdminChecking />}
-
-      {gate === "denied" && <NotFoundExperience />}
-
-      {gate === "ready" && queues ? (
+    <div className="mx-auto w-full max-w-5xl">
+      {!queues ? <AdminSkeleton /> : (
         <>
       <Eyebrow>Creator portal · admin</Eyebrow>
       <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-bone sm:text-4xl">
@@ -165,25 +142,7 @@ export default function AdminPortalPage() {
         Approving a verification places the account into its earning
         tier. Approving a video freezes its ladder amount at the
         account&apos;s tier — and a creator&apos;s first approved video
-        qualifies their referral ($20 to the referrer).{" "}
-        <Link href="/admin" className="font-semibold text-gold hover:underline">
-          Admin home →
-        </Link>{" "}
-        <Link href="/admin/content" className="font-semibold text-gold hover:underline">
-          All content →
-        </Link>{" "}
-        <Link href="/admin/users" className="font-semibold text-gold hover:underline">
-          Users &amp; Pro →
-        </Link>{" "}
-        <Link href="/admin/forum" className="font-semibold text-gold hover:underline">
-          Forum →
-        </Link>{" "}
-        <Link href="/admin/settings" className="font-semibold text-gold hover:underline">
-          App settings →
-        </Link>{" "}
-        <Link href="/admin/funnel" className="font-semibold text-gold hover:underline">
-          Funnel media →
-        </Link>
+        qualifies their referral ($20 to the referrer).
       </p>
 
       {error ? <p className="mt-4 text-sm text-red-300">{error}</p> : null}
@@ -341,7 +300,7 @@ export default function AdminPortalPage() {
             </>
           )}
         </>
-      ) : null}
+      )}
     </div>
   );
 }
