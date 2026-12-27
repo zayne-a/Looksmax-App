@@ -16,8 +16,8 @@ import {
 } from "@/components/admin/InterfacePreview";
 import { getSupabase } from "@/lib/supabase";
 import type { ContentItem } from "@/lib/content";
-import { AdminChecking } from "@/components/admin/AdminGate";
-import NotFoundExperience from "@/components/NotFoundExperience";
+import { useAdmin, useAdminToken } from "@/components/admin/AdminShell";
+import { AdminSkeleton } from "@/components/admin/ui";
 
 /**
  * /admin/content — the unified content console (2026-10-22). The
@@ -35,7 +35,6 @@ import NotFoundExperience from "@/components/NotFoundExperience";
  * whichever shape the API hands back.
  */
 
-type Gate = "loading" | "denied" | "ready";
 
 type CollectionId =
   | "funnel"
@@ -353,8 +352,7 @@ function useLocalPreview() {
 }
 
 export default function AdminContentPage() {
-  const [gate, setGate] = useState<Gate>("loading");
-  const [token, setToken] = useState<string | null>(null);
+  const token = useAdminToken();
   const [collection, setCollection] = useState<CollectionId>("funnel");
   const [items, setItems] = useState<AdminItem[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
@@ -390,50 +388,9 @@ export default function AdminContentPage() {
     []
   );
 
-  // Gate: same pattern as /admin/funnel — session token, then a probe
-  // load of the current collection; a 404 lands on the not-found state.
   useEffect(() => {
-    let live = true;
-    void (async () => {
-      const sb = getSupabase();
-      if (!sb) {
-        if (live) setGate("denied");
-        return;
-      }
-      const { data } = await sb.auth.getSession();
-      const tok = data.session?.access_token ?? null;
-      if (!tok) {
-        if (live) setGate("denied");
-        return;
-      }
-      try {
-        const res = await fetch(
-          `/api/admin/content?collection=${encodeURIComponent(collection)}`,
-          { headers: { Authorization: `Bearer ${tok}` } }
-        );
-        if (!live) return;
-        if (res.status === 403 || !res.ok) {
-          setGate("denied");
-          return;
-        }
-        const json = (await res.json()) as { items?: unknown[] };
-        setItems(
-          (json.items ?? [])
-            .map((r) => normalise(r, collection))
-            .filter((r): r is AdminItem => r !== null)
-            .sort((a, b) => a.sort - b.sort)
-        );
-        setToken(tok);
-        setGate("ready");
-      } catch {
-        if (live) setGate("denied");
-      }
-    })();
-    return () => {
-      live = false;
-    };
-    // The probe runs once on mount for the initial collection; later
-    // collection switches go through switchCollection below.
+    void loadItems(token, collection);
+    // Initial collection only; switches go through switchCollection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -449,12 +406,8 @@ export default function AdminContentPage() {
   const activeDef = COLLECTIONS.find((c) => c.id === collection);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:py-16">
-      {gate === "loading" && <AdminChecking />}
-
-      {gate === "denied" && <NotFoundExperience />}
-
-      {gate === "ready" && token && (
+    <div className="mx-auto w-full max-w-6xl">
+      {loadingItems && items.length === 0 ? <AdminSkeleton /> : (
         <>
       <Eyebrow>Content system · admin</Eyebrow>
       <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-bone sm:text-4xl">
@@ -463,25 +416,7 @@ export default function AdminContentPage() {
       <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
         One console for everything the site and the app render — funnel
         media, clips, replays, creator examples, research and animations.
-        Add or edit a row, hit Save, and every surface picks it up.{" "}
-        <Link href="/admin" className="font-semibold text-gold hover:underline">
-          Admin home →
-        </Link>{" "}
-        <Link href="/admin/users" className="font-semibold text-gold hover:underline">
-          Users &amp; Pro →
-        </Link>{" "}
-        <Link href="/admin/portal" className="font-semibold text-gold hover:underline">
-          Portal review →
-        </Link>{" "}
-        <Link href="/admin/forum" className="font-semibold text-gold hover:underline">
-          Forum →
-        </Link>{" "}
-        <Link href="/admin/settings" className="font-semibold text-gold hover:underline">
-          App settings →
-        </Link>{" "}
-        <Link href="/admin/funnel" className="font-semibold text-gold hover:underline">
-          Funnel media (legacy console) →
-        </Link>
+        Add or edit a row, hit Save, and every surface picks it up.
       </p>
           {/* Collection switcher */}
           <div className="mt-10 flex flex-wrap gap-2">
@@ -994,6 +929,7 @@ function ListCollection({
   const [formKey, setFormKey] = useState(0);
   const [status, setStatus] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const { confirm, toast } = useAdmin();
   const liveSurface = liveSurfaceFor(collection);
 
   const startNew = () => {
@@ -1010,13 +946,7 @@ function ListCollection({
 
   const remove = async (item: AdminItem) => {
     if (!item.id) return;
-    if (
-      !window.confirm(
-        `Delete “${item.title || "Untitled"}”? This removes it from every surface.`
-      )
-    ) {
-      return;
-    }
+    if (!(await confirm({ title: `Delete “${item.title || "Untitled"}”?`, body: "This removes it from every surface.", confirmLabel: "Delete", danger: true }))) return;
     setBusyId(item.id);
     setStatus(null);
     try {
