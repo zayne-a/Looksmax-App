@@ -395,7 +395,997 @@ interface AiSection {
   tasks: AiTask[];
 }
 
+// ---------- Hard personalization gates ----------
+//
+// The Coach plan builder must never fall back to generic fixed
+// tasks (a haircut for a bald user, 10,000 steps for someone who
+// ruled step targets out, a serum for someone who owns none).
+// Gates are derived server-side from the quiz fields AND the
+// coachProfile summary text (native sends it in day.coachProfile
+// and top-level; POST merges both before building). The same
+// gates are (a) printed as a HARD EXCLUSIONS block in the daily
+// and intake-today prompts and (b) enforced in parsePlan, so a
+// violating plan returns null and the ladder retries instead of
+// shipping a generic task. Unknown means omit: unknown hair
+// status omits haircut/styling, unknown movement acceptance
+// omits step-count targets, and a named product type the profile
+// does not list as owned/keep is omitted.
+
+export interface PlanGate {
+  id: string;
+  instruction: string;
+  titlePattern: RegExp;
+  detailPattern: RegExp;
+}
+
+export interface PlanMetrics {
+  heightCm: number | null;
+  heightLabel: string | null;
+  weightKg: number | null;
+  goalWeightKg: number | null;
+  bodyFatPct: number | null;
+  waistCm: number | null;
+  bmi: number | null;
+  activityLevel: string | null;
+  trainingExperience: string | null;
+  waterLabel: string | null;
+  labels: string[];
+}
+
+export interface PlanGates {
+  gates: PlanGate[];
+  exclusions: string[];
+  ruledOut: string[];
+  ownedProducts: string[];
+  timeCapMinutes: number | null;
+  /** False only for non-English plans, where the English
+   *  citation keywords cannot judge a whyYou. */
+  requireWhyCitation: boolean;
+  metrics: PlanMetrics;
+  allowedMetricNumbers: {
+    heightCm: number[];
+    weightKg: number[];
+    bodyFatPct: number[];
+    waistCm: number[];
+    bmi: number[];
+  };
+}
+
+/** Remove negated / free-from mentions so "no haircut today",
+ *  "avoid fragrance, use the kept cleanser" and "fragrance-free"
+ *  do not trip a ban, while the positive task next to them does. */
+function stripNegatedMentions(text: string): string {
+  return text
+    .replace(
+      /\b(?:dairy|egg|meat|fragrance|serum|sugar|caffeine|gluten)-free\s+(?:yogurt|yoghurt|milk|cheese|burger|mayo|products?|routine|option)?/gi,
+      " "
+    )
+    .replace(/\b[a-z]+-free\b/gi, " ")
+    .replace(/\b(?:oat|almond|soy|soya|coconut|rice|cashew)\s+(?:milk|cream|yogurt|yoghurt)\b/gi, " plant drink ")
+    .replace(/\b(?:peanut|almond|cashew|hazelnut)\s+butter\b/gi, " nut spread ")
+    .replace(/\bjump-?start\w*/gi, " begin ")
+    .replace(
+      /\b(?:no|not|never|avoid|without|skip|don'?t|do not|instead of|rather than|free of|leave out|omit)\b[^.;,:]*/gi,
+      " "
+    );
+}
+
+function taskViolatesGate(
+  task: { title: string; detail: string },
+  gate: PlanGate
+): boolean {
+  const title = stripNegatedMentions(task.title);
+  const detail = stripNegatedMentions(task.detail);
+  return gate.titlePattern.test(title) || gate.detailPattern.test(detail);
+}
+
+function metricNumbersIn(
+  text: string,
+  patterns: RegExp[]
+): number[] {
+  const out: number[] = [];
+  for (const pattern of patterns) {
+    const re = new RegExp(pattern.source, "gi");
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n)) out.push(n);
+    }
+  }
+  return out;
+}
+
+function metricNumberAllowed(n: number, allowed: number[]): boolean {
+  return allowed.some((v) => Math.abs(v - n) < 0.6);
+}
+
+/**
+ * Server-side gate validation for a parsed plan. Returns true
+ * only when no task violates a derived gate, no task states a
+ * BMI / weight / height / body-fat / waist number that is not
+ * present in the profile or quiz, and no single task (or the
+ * exercise section together) exceeds a stated time cap.
+ */
+function citesSpecificFact(whyYou: string): boolean {
+  if (/\d/.test(whyYou)) return true;
+  if (
+    /\b(?:skinQuality|eyeArea|hairFraming|overallImpression|lowerThird|upperThird|midface|weakest (?:fixable )?signal|scan score|audit|check-in|coach profile|quiz answer)\b/i.test(
+      whyYou
+    )
+  ) {
+    return true;
+  }
+  return /\byou(?:'re| are| have| wear| use| keep| own| said| reported| stated| missed| logged| ruled| asked| want| need)\b[^.]{0,70}\b(?:vegetarian|vegan|bald|shaved|fragrance|allerg\w*|injur\w*|glasses|beard|hair|skin|sleep|goal|budget|schedule|minutes|products?|cleanser|serum|moisturi[sz]er|sunscreen|diet|training|equipment|gym|steps?|protein|meals?|yesterday|weakest|score)\b/i.test(
+    whyYou
+  ) || /\byour\b[^.]{0,50}\b(?:scan|score|weakest|audit|missed|check-in|profile|quiz|goal|allerg\w*|injur\w*|budget|schedule|stated|reported|logged|kept|owned)\b/i.test(whyYou);
+}
+
+export function validatePlanGates(
+  sections: {
+    id?: string;
+    tasks: { title: string; detail: string; whyYou?: string }[];
+  }[],
+  gates: PlanGates
+): boolean {
+  const allowed = gates.allowedMetricNumbers;
+  for (const section of sections) {
+    let exerciseMinutes = 0;
+    for (const task of section.tasks) {
+      if (
+        gates.requireWhyCitation &&
+        task.whyYou !== undefined &&
+        !citesSpecificFact(task.whyYou)
+      ) {
+        return false;
+      }
+      for (const gate of gates.gates) {
+        if (taskViolatesGate(task, gate)) return false;
+      }
+      const text = `${task.title}. ${task.detail}`;
+      const checks: [number[], number[]][] = [
+        [
+          metricNumbersIn(text, [/\bbmi\b[^0-9]{0,12}(\d+(?:\.\d+)?)/]),
+          allowed.bmi,
+        ],
+        [
+          metricNumbersIn(text, [
+            /body fat[^0-9]{0,12}(\d+(?:\.\d+)?)\s*%/,
+            /(\d+(?:\.\d+)?)\s*%\s*body fat/,
+          ]),
+          allowed.bodyFatPct,
+        ],
+        [
+          metricNumbersIn(text, [
+            /waist[^0-9]{0,12}(\d+(?:\.\d+)?)\s*cm/,
+            /(\d+(?:\.\d+)?)\s*cm\s*waist/,
+          ]),
+          allowed.waistCm,
+        ],
+        [
+          metricNumbersIn(text, [
+            /height[^0-9]{0,12}(\d+(?:\.\d+)?)\s*cm/,
+            /(\d+(?:\.\d+)?)\s*cm\s*tall/,
+          ]),
+          allowed.heightCm,
+        ],
+        [
+          metricNumbersIn(text, [
+            /(?:weigh|weight|bodyweight|goal|target|lose|gain|drop|shed)[^0-9]{0,20}(\d+(?:\.\d+)?)\s*kg/,
+            /(\d+(?:\.\d+)?)\s*kg\s*(?:bodyweight|goal|target)/,
+          ]),
+          allowed.weightKg,
+        ],
+      ];
+      for (const [found, ok] of checks) {
+        for (const n of found) {
+          if (!metricNumberAllowed(n, ok)) return false;
+        }
+      }
+      if (gates.timeCapMinutes !== null && section.id !== "sleep") {
+        const durationText = text
+          .replace(/\b(?:wait|waiting)\s+\d+(?:\.\d+)?\s*(?:minutes?|mins?)\b/gi, " ")
+          .replace(/\b\d+(?:\.\d+)?\s*(?:minutes?|mins?)\s+(?:before|after)\b[^.;]*/gi, " ");
+        const durations = metricNumbersIn(durationText, [
+          /(\d+(?:\.\d+)?)\s*[- ]?(?:minutes?|mins?)\b/,
+        ]);
+        for (const d of durations) {
+          if (d > gates.timeCapMinutes) return false;
+          if (section.id === "exercise") exerciseMinutes += d;
+        }
+        const hours = metricNumbersIn(durationText, [
+          /(?:for|lasts?)\s+(\d+(?:\.\d+)?)\s*hours?\b/,
+        ]);
+        for (const h of hours) {
+          if (h * 60 > gates.timeCapMinutes) return false;
+        }
+      }
+    }
+    if (
+      gates.timeCapMinutes !== null &&
+      section.id === "exercise" &&
+      exerciseMinutes > gates.timeCapMinutes
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The HARD EXCLUSIONS prompt block shared by the daily and
+ *  intake-today builders. Always present: the basis rule and the
+ *  metrics-precision rule apply even when no gate fired. */
+export function planGatesPromptBlock(gates: PlanGates): string[] {
+  const lines: string[] = [
+    "",
+    "HARD EXCLUSIONS (absolute, override protocols, KB, methods and steer):",
+  ];
+  for (const exclusion of gates.exclusions) lines.push(`- ${exclusion}`);
+  if (gates.ruledOut.length > 0) {
+    lines.push(
+      `- RULED OUT by the user, never assign these in any form: ${gates.ruledOut.join("; ")}.`
+    );
+  }
+  if (gates.ownedProducts.length > 0) {
+    lines.push(
+      `- Owned/kept product types only: ${gates.ownedProducts.join(", ")}. Any other named product type is omitted.`
+    );
+  }
+  if (gates.timeCapMinutes !== null) {
+    lines.push(
+      `- TIME CAP: about ${gates.timeCapMinutes} minutes a day total. State timed tasks in minutes, sum at or under the cap.`
+    );
+  }
+  lines.push(
+    "- REASONING ORDER: 1) weakest scan signal first, 2) audit metrics, goals, constraints, exclusions, 3) owned products, 4) time/budget. Every whyYou cites a specific scan/audit/quiz/profile fact; unknown basis means omit. No fixed template tasks (protein-anchored meals, cut liquid calories, walk 10000 steps, book the haircut) or default numbers unless the audit explicitly supports that exact task."
+  );
+  lines.push(
+    gates.metrics.labels.length > 0
+      ? `- METRICS PRECISION: exact metrics: ${gates.metrics.labels.join(", ")}. Use exact values for protein/calorie/movement sizing. BMI is an estimate only. Never invent a missing metric or state a height/weight/BMI/body-fat/waist number not listed.`
+      : "- METRICS PRECISION: no exact metrics supplied. Never invent height/weight/BMI/body-fat/waist/protein/calorie/water numbers."
+  );
+  lines.push(
+    "- No weight-loss/gain target without a stated goal weight or cut/build goal."
+  );
+  return lines;
+}
+
+const PRODUCT_TYPES: {
+  id: string;
+  label: string;
+  mention: RegExp;
+  ban: RegExp;
+}[] = [
+  {
+    id: "cleanser",
+    label: "cleanser",
+    mention: /\b(?:cleanser|face wash|facial wash)\b/,
+    ban: /\b(?:cleanser|face wash|facial wash)\b/,
+  },
+  { id: "serum", label: "serum", mention: /\bserum\b/, ban: /\bserum\b/ },
+  {
+    id: "moisturizer",
+    label: "moisturizer",
+    mention: /\b(?:moisturi[sz]er|moisturi[sz]ing cream|face cream)\b/,
+    ban: /\b(?:moisturi[sz]er|moisturi[sz]ing cream|face cream)\b/,
+  },
+  {
+    id: "sunscreen",
+    label: "sunscreen",
+    mention: /\b(?:sunscreen|sun cream|spf)\b/,
+    ban: /\b(?:sunscreen|sun cream|spf\s*\d*)\b/,
+  },
+];
+
+function quizString(
+  quiz: Record<string, unknown> | null,
+  key: string
+): string | null {
+  const v = quiz?.[key];
+  return typeof v === "string" && v.trim().length > 0
+    ? v.trim().toLowerCase()
+    : null;
+}
+
+function quizNumber(
+  quiz: Record<string, unknown> | null,
+  key: string
+): number | null {
+  const v = quiz?.[key];
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function firstNumber(text: string, pattern: RegExp): number | null {
+  const m = text.match(pattern);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Exact body metrics from quiz numbers and coachProfile text.
+ *  Only values actually stated are returned; nothing is derived
+ *  except unit conversion of a stated value. */
+function parsePlanMetrics(
+  quiz: Record<string, unknown> | null,
+  text: string
+): PlanMetrics {
+  const labels: string[] = [];
+  let heightCm = quizNumber(quiz, "heightCm");
+  let heightLabel: string | null =
+    heightCm !== null ? `height ${heightCm} cm` : null;
+  if (heightCm === null) {
+    heightCm =
+      firstNumber(text, /height[:\s]*(\d{2,3}(?:\.\d+)?)\s*cm/) ??
+      firstNumber(text, /(\d{2,3}(?:\.\d+)?)\s*cm\s*tall/);
+    if (heightCm !== null) heightLabel = `height ${heightCm} cm`;
+  }
+  if (heightCm === null) {
+    const feet = text.match(
+      /height[:\s]*(\d)\s*(?:ft|feet|')\s*(\d{1,2})?\s*(?:in|inches|")?/
+    );
+    if (feet) {
+      const inches = feet[2] ? Number(feet[2]) : 0;
+      heightCm = Math.round((Number(feet[1]) * 12 + inches) * 2.54);
+      heightLabel = `height ${feet[1]} ft${inches ? ` ${inches} in` : ""}`;
+    }
+  }
+  if (heightLabel) labels.push(heightLabel);
+
+  const goalWeightKg =
+    firstNumber(text, /(?:goal|target)\s*weight[:\s]*(\d{2,3}(?:\.\d+)?)\s*kg/) ??
+    firstNumber(text, /want to (?:weigh|be)\s*(\d{2,3}(?:\.\d+)?)\s*kg/);
+  const withoutGoal = text.replace(
+    /(?:goal|target)\s*weight[^.\n]*/g,
+    " "
+  );
+  let weightKg =
+    quizNumber(quiz, "weightKg") ??
+    firstNumber(withoutGoal, /(?:body\s*)?weight[:\s]*(\d{2,3}(?:\.\d+)?)\s*kg/) ??
+    firstNumber(withoutGoal, /weighs?\s*(\d{2,3}(?:\.\d+)?)\s*kg/);
+  let weightLabel: string | null =
+    weightKg !== null ? `weight ${weightKg} kg` : null;
+  if (weightKg === null) {
+    const lb = firstNumber(
+      withoutGoal,
+      /(?:body\s*)?weight[:\s]*(\d{2,3}(?:\.\d+)?)\s*(?:lb|lbs|pounds)/
+    );
+    if (lb !== null) {
+      weightKg = Math.round(lb * 0.4536 * 10) / 10;
+      weightLabel = `weight ${lb} lb`;
+    }
+  }
+  if (weightLabel) labels.push(weightLabel);
+  if (goalWeightKg !== null) labels.push(`goal weight ${goalWeightKg} kg`);
+
+  const bodyFatPct =
+    firstNumber(text, /body\s*fat[:\s]*(\d+(?:\.\d+)?)\s*%/) ??
+    firstNumber(text, /\bbf[:\s]*(\d+(?:\.\d+)?)\s*%/);
+  if (bodyFatPct !== null) labels.push(`body fat ${bodyFatPct}%`);
+  const waistCm = firstNumber(text, /waist[:\s]*(\d{2,3}(?:\.\d+)?)\s*cm/);
+  if (waistCm !== null) labels.push(`waist ${waistCm} cm`);
+  const bmi = firstNumber(
+    text,
+    /bmi[:\s]*(?:estimate[:\s]*)?(\d+(?:\.\d+)?)/
+  );
+  if (bmi !== null) labels.push(`BMI estimate ${bmi} (estimate only)`);
+
+  let activityLevel =
+    quizString(quiz, "activityLevel") ?? quizString(quiz, "exerciseFreq");
+  if (!activityLevel) {
+    const m = text.match(
+      /activity(?:\s*level)?[:\s]+(sedentary|light(?:ly active)?|moderate(?:ly active)?|active|very active|athlete|low|high)/
+    );
+    if (m) activityLevel = m[1];
+  }
+  if (activityLevel) labels.push(`activity level ${activityLevel}`);
+
+  let trainingExperience: string | null = null;
+  const exp = text.match(
+    /training experience[:\s]+(beginner|intermediate|advanced|none|new to training)/
+  );
+  if (exp) trainingExperience = exp[1];
+  else if (/\bbeginner\b/.test(text)) trainingExperience = "beginner";
+  else if (/\bintermediate\b/.test(text)) trainingExperience = "intermediate";
+  else if (/\badvanced\b/.test(text)) trainingExperience = "advanced";
+  if (trainingExperience) {
+    labels.push(`training experience ${trainingExperience}`);
+  }
+
+  let waterLabel: string | null = null;
+  const water = text.match(
+    /water(?:\s*intake)?[:\s]*(\d+(?:\.\d+)?)\s*(ml|litres?|liters?|l)\b/
+  );
+  const drinks = text.match(
+    /drinks?\s*(\d+(?:\.\d+)?)\s*(ml|litres?|liters?|l)\b[^.\n]{0,20}water/
+  );
+  const waterMatch = water ?? drinks;
+  if (waterMatch) waterLabel = `water ${waterMatch[1]} ${waterMatch[2]}`;
+  if (waterLabel) labels.push(waterLabel);
+
+  return {
+    heightCm,
+    heightLabel,
+    weightKg,
+    goalWeightKg,
+    bodyFatPct,
+    waistCm,
+    bmi,
+    activityLevel,
+    trainingExperience,
+    waterLabel,
+    labels,
+  };
+}
+
+/**
+ * Derive hard personalization gates from quiz fields and the
+ * coachProfile summary text. `extraText` carries a coach steer
+ * when the builder has one, so a ruled-out item stated there is
+ * gated too. Exported for tests.
+ */
+export function derivePlanGates(
+  quiz: Record<string, unknown> | null,
+  coachProfile: string | null | undefined,
+  extraText?: string | null,
+  opts?: { language?: string | null }
+): PlanGates {
+  const text = [coachProfile ?? "", extraText ?? ""]
+    .join("\n")
+    .toLowerCase();
+  const has = (pattern: RegExp) => pattern.test(text);
+  const gateMap = new Map<string, PlanGate>();
+  const add = (
+    id: string,
+    instruction: string,
+    titlePattern: RegExp,
+    detailPattern?: RegExp
+  ) => {
+    if (!gateMap.has(id)) {
+      gateMap.set(id, {
+        id,
+        instruction,
+        titlePattern,
+        detailPattern: detailPattern ?? titlePattern,
+      });
+    }
+  };
+
+  const gender = quizString(quiz, "gender");
+  const hairStatus = quizString(quiz, "hairStatus");
+  const beardStatus = quizString(quiz, "beardStatus");
+  const wearsGlasses = quizString(quiz, "wearsGlasses");
+  const bodyGoal = quizString(quiz, "bodyGoal");
+  const budget =
+    quizString(quiz, "budget") ?? quizString(quiz, "budgetTier");
+  const dietQuality = quizString(quiz, "dietQuality");
+  const metrics = parsePlanMetrics(quiz, text);
+
+  // Ruled-out / does-not-use lines, parsed first because several
+  // gates below read them through the shared text patterns.
+  const ruledOut: string[] = [];
+  for (const line of text.split("\n")) {
+    const m = line.match(
+      /^\s*(?:does not want|does not use|ruled out|avoid|allergies)[:\-]\s*(.+)$/
+    );
+    if (m) {
+      for (const item of m[1].split(/[,;]/)) {
+        const clean = item.trim().replace(/\.$/, "");
+        if (clean.length > 1 && clean.length < 80) ruledOut.push(clean);
+      }
+    }
+  }
+
+  // Hair: bald/shaved, an explicit do-not-touch, or unknown
+  // status all omit haircut, styling and hair-product tasks.
+  const hairBannedByText = has(
+    /\bbald(?:ing)?\b|\bshaved head\b|\bhead shaved\b|\bno hair\b|do not touch (?:my |the )?hair|don'?t touch (?:my |the )?hair|leave (?:my |the )?hair alone|no hair ?cut|does not want[^.\n]*(?:hair|haircut)|hair[^.\n]*(?:do not want|leave alone)/
+  );
+  const hairKnown =
+    hairStatus === "short" ||
+    hairStatus === "full" ||
+    hairStatus === "long" ||
+    hairStatus === "medium" ||
+    has(/\bhair[:\s][^.\n]*(?:thinning|receding|dry|oily|thick|curly|straight|wavy)\b/) ||
+    has(/(?:wants?|open to|happy with|add|book|get)[^.\n]{0,30}(?:hair ?cut|hairstyle|hair styling)/);
+  if (hairStatus === "bald" || hairStatus === "shaved" || hairBannedByText) {
+    add(
+      "hair",
+      "NO HAIR TASKS: bald/shaved or hair work ruled out. No haircut, barber, styling or hair-product tasks. Scalp care and hat fit are fine.",
+      /\bhair\b|\bhair ?cut\b|\bbarber\b|\bhairstyl\w*\b|\bpomade\b/,
+      /\bhair ?cut\b|\bbarber\b|hair styl\w*|style (?:your |the )?hair|hair (?:product|gel|wax|oil|mask|serum|cream)|pomade|mousse|blow[- ]?dry|\bshampoo\b|\bconditioner\b/
+    );
+  } else if (!hairKnown) {
+    add(
+      "hair",
+      "HAIR STATUS UNKNOWN: omit haircut, barber, styling and hair-product tasks.",
+      /\bhair\b|\bhair ?cut\b|\bbarber\b|\bhairstyl\w*\b|\bpomade\b/,
+      /\bhair ?cut\b|\bbarber\b|hair styl\w*|style (?:your |the )?hair|hair (?:product|gel|wax|oil|mask|serum|cream)|pomade|mousse|blow[- ]?dry|\bshampoo\b|\bconditioner\b/
+    );
+  }
+
+  // Beard and glasses: only assign when the attribute is known
+  // to be present.
+  const beardKnown =
+    beardStatus === "full" ||
+    beardStatus === "stubble" ||
+    has(/\b(?:has|have|growing|keeps?|wears?) (?:a )?beard\b|beard (?:care|trim|shaping|oil)/);
+  if (
+    gender === "female" ||
+    beardStatus === "none" ||
+    beardStatus === "clean" ||
+    has(/\bno beard\b|clean[- ]shaven|does not want[^.\n]*beard/)
+  ) {
+    add(
+      "beard",
+      "NO BEARD TASKS: no beard, so no beard shaping, trimming or beard-product tasks.",
+      /\bbeard\b|\bgoatee\b|\bmoustache\b|\bmustache\b/
+    );
+  } else if (!beardKnown) {
+    add(
+      "beard",
+      "BEARD STATUS UNKNOWN: omit beard shaping, trimming and beard-product tasks.",
+      /\bbeard\b|\bgoatee\b|\bmoustache\b|\bmustache\b/
+    );
+  }
+  if (wearsGlasses === "no" || has(/\bno glasses\b|does not wear glasses/)) {
+    add(
+      "glasses",
+      "NO GLASSES TASKS: does not wear glasses, so no frames or glasses-care tasks.",
+      /\bglasses\b|\bframes\b|\bspectacles\b/
+    );
+  } else if (wearsGlasses !== "yes" && !has(/\bwears glasses\b|glasses wearer/)) {
+    add(
+      "glasses",
+      "GLASSES STATUS UNKNOWN: omit frames and glasses-care tasks.",
+      /\bglasses\b|\bframes\b|\bspectacles\b/
+    );
+  }
+
+  // Movement: numeric step targets need explicit acceptance.
+  const stepBannedByText = has(
+    /(?:cannot|can'?t|do not want|don'?t want|no|avoid|hates?|ruled out)[^.\n]{0,30}(?:step target|step count|steps goal|daily steps)|step targets?[^.\n]{0,20}(?:no|not|never|ruled out)|does not want[^.\n]*steps?/
+  );
+  const stepAccepted =
+    !stepBannedByText &&
+    has(
+      /(?:open to|wants?|likes?|happy with|ok with|fine with|goal is|track(?:ing)?)[^.\n]{0,40}(?:step target|step count|daily steps|steps per day)|\bstep (?:target|goal) (?:is )?(?:ok|fine|wanted)\b|training[:\s][^.\n]*\bsteps\b|goals?[:\s][^.\n]*\b\d[\d,]*\s*steps\b/
+    );
+  const stepPattern =
+    /\b\d[\d,]*\s*(?:k\s*)?steps?\b|\bstep (?:target|goal|count)\b|\bsteps per day\b|\bdaily steps\b|\bwalk[^.;]{0,30}\bsteps?\b/;
+  if (stepBannedByText) {
+    add(
+      "steps",
+      "NO STEP TARGETS: step-count targets ruled out. Movement, if any, is gentle and time or distance based.",
+      stepPattern
+    );
+  } else if (!stepAccepted) {
+    add(
+      "steps",
+      "NO STEP TARGETS: movement acceptance unknown, omit step-count targets. Never default to 10000 steps.",
+      stepPattern
+    );
+  }
+
+  // Running and high impact: ruled out, injured, or starting
+  // from sedentary all omit them.
+  const injuriesLine = text.match(/injuries[:\s]+([^\n]+)/);
+  const hasInjury =
+    (injuriesLine !== null &&
+      !/^\s*(none|no|nil|n\/a|nothing)\b/.test(injuriesLine[1])) ||
+    has(
+      /\b(?:knee|ankle|back|shoulder|hip|wrist|foot|leg) (?:injury|pain|problem|issue)\b|\binjured\b|\brecovering from\b/
+    );
+  const sedentary =
+    metrics.activityLevel === "sedentary" ||
+    metrics.activityLevel === "low" ||
+    quizString(quiz, "exerciseFreq") === "never" ||
+    has(/activity(?: level)?[:\s]+(?:sedentary|low|none)/);
+  const runningBannedByText = has(
+    /(?:no|do not want|don'?t want|cannot|can'?t|avoid|hates?)[^.\n]{0,25}(?:running|jogging|sprinting|jumping)|does not want[^.\n]*(?:running|jogging)/
+  );
+  if (hasInjury || runningBannedByText || sedentary) {
+    add(
+      "high-impact",
+      hasInjury
+        ? "INJURY ON RECORD: no running, jogging, sprinting, jumping or high-impact work. Low impact only, inside stated injury limits."
+        : "NO RUNNING OR HIGH IMPACT: ruled out or starting sedentary. No running, jogging, sprinting or jumping.",
+      /\brunning\b|\bjogging\b|\bsprints?\b|\bjumps?\b|\bjumping\b|\bburpees?\b|\bplyometric\w*\b|high[- ]impact|box jumps?|jump rope/
+    );
+  }
+
+  // Products: a named product type is assigned only when the
+  // profile lists it as owned/kept (or the user explicitly wants
+  // to buy that type). Fragrance allergy, no-serum, no-skincare
+  // and does-not-use lines ban their types outright.
+  const productsLine = text.match(/products[:\s]+([^\n]+)/)?.[1] ?? "";
+  const noSkincare = has(
+    /no skincare(?: products)?|does not use[^.\n]*skincare|no products yet|has no products|products[:\s]+none\b/
+  );
+  const ownedOnly = has(
+    /owned products only|only (?:use )?products (?:i|they) own|no new products/
+  );
+  const ownedProducts: string[] = [];
+  const bannedProducts: typeof PRODUCT_TYPES = [];
+  for (const product of PRODUCT_TYPES) {
+    const negative = new RegExp(
+      `(?:does not use|do not use|no|avoid|stop|drop|remove|allergic to|not using)[^.;\\n]{0,25}(?:${product.mention.source})|(?:${product.mention.source})[^.;\\n]{0,25}(?:allergy|allergic|stop|drop|remove|avoid)`
+    ).test(text);
+    const inProductsLine =
+      product.mention.test(productsLine) &&
+      !new RegExp(
+        `(?:${product.mention.source})[^;]{0,40}\\((?:stop|drop|remove|avoid)`,
+        "i"
+      ).test(productsLine);
+    const ownedCue = new RegExp(
+      `(?:owns?|has|have|uses?|using|keeps?|keeping|continue|already (?:has|have|uses?)|current(?:ly)? (?:uses?|routine includes))[^.;\\n]{0,40}(?:${product.mention.source})|(?:${product.mention.source})[^.;\\n]{0,30}(?:keep|owned|already have|in (?:the )?routine)`,
+      "i"
+    ).test(text);
+    const buyIntent = new RegExp(
+      `(?:wants?|willing|open) to buy[^.;\\n]{0,30}(?:${product.mention.source})`,
+      "i"
+    ).test(text);
+    const owned = !negative && (inProductsLine || ownedCue);
+    if (owned) ownedProducts.push(product.label);
+    if (negative || noSkincare || (!owned && !buyIntent)) {
+      bannedProducts.push(product);
+    }
+  }
+  if (bannedProducts.length > 0) {
+    add(
+      "products-not-owned",
+      `NO ${bannedProducts.map((x) => x.label.toUpperCase()).join("/")}: not listed owned/kept or ruled out, omit those product tasks.`,
+      new RegExp(bannedProducts.map((x) => `(?:${x.ban.source})`).join("|"))
+    );
+  }
+  if (noSkincare) {
+    add(
+      "skincare-products",
+      "NO SKINCARE PRODUCTS: non-product habits only (hands off face, pillowcase, shade, sleep).",
+      /\btoner\b|\bexfoliant\b|\bretinol\b|\bface mask\b|skincare products?\b|\bapply (?:a |the )?(?:cream|gel|oil|balm)\b/
+    );
+  }
+  if (
+    has(
+      /fragrance (?:allergy|allerg\w*|free only)|allerg\w*[^.\n]{0,25}(?:fragrance|perfume|scented)|no fragrance|no perfume|fragrance-free only|does not want[^.\n]*(?:fragrance|perfume|scented)/
+    )
+  ) {
+    add(
+      "fragrance",
+      "FRAGRANCE ALLERGY/RULED OUT: no fragranced products, perfume or cologne. Kept products must be fragrance-free.",
+      /\bfragrance\b|\bfragranced\b|\bperfume\b|\bcologne\b|\bscented\b|\baftershave\b/
+    );
+  }
+
+  // Budget: free-only or no-buy means no purchase tasks at all.
+  const freeOnly =
+    (budget !== null &&
+      /^(free|none|zero|no budget|free only|0)$/.test(budget)) ||
+    quizNumber(quiz, "budget") === 0 ||
+    has(
+      /budget[:\s]+(?:free|none|zero|no budget|free only)|free[- ]only|cannot buy|can'?t afford|no money for products|do not want to buy|does not want[^.\n]*(?:buy|buying|purchases?)|no buying|not buying|no purchases/
+    );
+  if (freeOnly || ownedOnly) {
+    add(
+      "buy",
+      "FREE ONLY/OWNED ONLY/NO BUYING: no buy, purchase or order tasks. Use what they have or what costs nothing.",
+      /^(?:buy|purchase|order|shop for)\b|\b(?:buy|purchase|order|shop for)\b[^.;]{0,40}\b(?:products?|serum|cleanser|moisturi[sz]er|sunscreen|spf|cream|supplements?|protein|equipment|dumbbells?|clothes|shirt|shoes|groceries|food)\b/,
+      /\b(?:buy|purchase|order|shop for)\b[^.;]{0,40}\b(?:products?|serum|cleanser|moisturi[sz]er|sunscreen|spf|cream|supplements?|protein|equipment|dumbbells?|clothes|shirt|shoes|groceries|food)\b/
+    );
+  }
+
+  // Diet gates.
+  const meatPattern =
+    /\bchicken\b|\bbeef\b|\bpork\b|\bmeat\b|\bbacon\b|\bham\b|\bturkey\b|\blamb\b|\bsausages?\b/;
+  const fishPattern =
+    /\bfish\b|\bseafood\b|\btuna\b|\bsalmon\b|\bshrimp\b|\bprawns?\b/;
+  const dairyPattern =
+    /\bdairy\b|\bmilk\b|\bcheese\b|\byogurt\b|\byoghurt\b|\bbutter\b|\bwhey\b|\bpaneer\b|\bcurd\b/;
+  const eggPattern = /\beggs?\b|\bomelette\b|\bomelet\b/;
+  const isVegan = has(/\bvegan\b/);
+  const isVegetarian = isVegan || has(/\bvegetarian\b|\bveg diet\b/);
+  const isPescatarian = has(/\bpescatarian\b/);
+  if (isVegetarian || isPescatarian || has(/\bno meat\b|does not eat meat/)) {
+    add(
+      "meat",
+      "NO MEAT: diet tasks use only foods inside the stated diet.",
+      meatPattern
+    );
+  }
+  if ((isVegetarian && !isPescatarian) || has(/\bno fish\b|no seafood/)) {
+    add("fish", "NO FISH OR SEAFOOD for this user.", fishPattern);
+  }
+  if (isVegan || has(/\bno dairy\b|dairy-free|lactose intolerant|milk allergy|does not (?:eat|use) dairy/)) {
+    add(
+      "dairy",
+      "NO DAIRY: no milk, cheese, yogurt, butter or whey tasks.",
+      dairyPattern
+    );
+  }
+  if (isVegan || has(/\bno eggs?\b|egg allergy|does not eat eggs?/)) {
+    add("egg", "NO EGGS for this user.", eggPattern);
+  }
+  if (has(/\bhalal\b|\bkosher\b/)) {
+    add(
+      "pork",
+      "HALAL/KOSHER on record: never assign pork, bacon or ham.",
+      /\bpork\b|\bbacon\b|\bham\b/
+    );
+  }
+  if (
+    has(
+      /no protein (?:tracking|target|counting)|does not want[^.\n]*(?:protein tracking|protein target|macro tracking)|no macro tracking|stop tracking protein/
+    )
+  ) {
+    add(
+      "protein-tracking",
+      "NO PROTEIN TRACKING: no protein target or tracking task. Meal structure and quality only.",
+      /protein (?:target|goal|tracking)|track[^.;]{0,25}protein|\b\d+\s*g(?:rams?)?\s+(?:of\s+)?protein\b/
+    );
+  }
+  if (
+    has(
+      /no calorie (?:counting|tracking|target)|does not want[^.\n]*calorie (?:counting|tracking)|no counting calories/
+    )
+  ) {
+    add(
+      "calorie-counting",
+      "NO CALORIE COUNTING: no calorie target or tracking task.",
+      /calorie (?:target|counting|tracking|deficit)|\b\d{3,4}\s*(?:kcal|calories)\b/
+    );
+  }
+  if (
+    has(
+      /no strict diet|does not want[^.\n]*(?:strict diet|diet plan|dieting)|no dieting|flexible eating only/
+    )
+  ) {
+    add(
+      "strict-diet",
+      "NO STRICT DIET: no calorie-deficit, fasting or rigid diet-plan tasks.",
+      /calorie deficit|strict diet|diet plan|intermittent fasting|\bfasting\b|cut out[^.;]{0,30}(?:food|sugar|carbs)/
+    );
+  }
+  if (dietQuality === "poor") {
+    // Not a ban: recorded so the prompt basis rule can cite it
+    // through the quiz block. No gate added on purpose.
+  }
+
+  // Equipment: gym and named equipment need stated access.
+  const equipmentKnown = has(
+    /equipment[:\s][^.\n]*(?:dumbbell|barbell|gym|pull[- ]?up bar|resistance band|kettlebell|bench)|gym (?:access|member|membership)|goes to (?:the )?gym|has (?:dumbbells?|a gym|gym access)|training[:\s][^.\n]*\bgym\b/
+  );
+  const noEquipment = has(
+    /equipment[:\s]+(?:none|no equipment|nothing)|no equipment|no gym|cannot go to (?:the )?gym|can'?t go to (?:the )?gym|home (?:workouts? )?only|bodyweight only|does not want[^.\n]*gym/
+  );
+  if (noEquipment || !equipmentKnown) {
+    add(
+      "equipment",
+      noEquipment
+        ? "NO GYM/EQUIPMENT: bodyweight and household-object movement only."
+        : "EQUIPMENT UNKNOWN: omit gym, dumbbell, barbell and pull-up tasks.",
+      /\bgym\b|\bdumbbells?\b|\bbarbells?\b|\bpull[- ]?ups?\b|\bkettlebells?\b|bench press|deadlifts?|cable machine|weight machine|lat pulldown/
+    );
+  }
+
+  // Age: under 18 omits harsh actives, supplements and dieting
+  // targets.
+  const ageNumber =
+    quizNumber(quiz, "age") ??
+    firstNumber(text, /age[:\s]*(\d{1,2})\b/) ??
+    firstNumber(text, /\b(\d{1,2}) years old\b/);
+  const ageRange = quizString(quiz, "ageRange");
+  const rangeUpper = ageRange
+    ? firstNumber(ageRange, /-(\d{1,2})/)
+    : null;
+  const under18 =
+    (ageNumber !== null && ageNumber < 18) ||
+    (rangeUpper !== null && rangeUpper < 18) ||
+    has(/\bunder 18\b|\bminor\b|\bteenager\b/);
+  const noSupplements = has(
+    /no supplements|does not want[^.\n]*supplements?|does not use[^.\n]*supplements?|supplements?[:\s]+none/
+  );
+  if (under18) {
+    add(
+      "harsh-actives",
+      "UNDER 18: no harsh actives (retinoids, benzoyl peroxide, strong acids). Gentle habits only.",
+      /\bretinol\b|\btretinoin\b|\badapalene\b|benzoyl peroxide|salicylic|glycolic|\baha\b|\bbha\b|chemical exfoliant|\baccutane\b|harsh actives?/
+    );
+    add(
+      "supplements",
+      "UNDER 18: no supplements, creatine, protein powder or pre-workout.",
+      /\bsupplements?\b|\bcreatine\b|protein powder|pre[- ]workout|collagen powder|\bmultivitamin\b|fish oil/
+    );
+    add(
+      "minor-dieting",
+      "UNDER 18: no calorie-deficit, fasting or weight-loss target tasks.",
+      /calorie deficit|\bfasting\b|weight[- ]loss (?:target|goal)|lose \d+(?:\.\d+)?\s*kg/
+    );
+  } else if (noSupplements) {
+    add(
+      "supplements",
+      "NO SUPPLEMENTS: ruled out, food-first tasks only.",
+      /\bsupplements?\b|\bcreatine\b|protein powder|pre[- ]workout|collagen powder|\bmultivitamin\b|fish oil/
+    );
+  }
+  if (has(/no harsh actives|does not want[^.\n]*harsh actives|gentle (?:skincare|products) only/)) {
+    add(
+      "harsh-actives",
+      "NO HARSH ACTIVES: no retinoids, benzoyl peroxide or strong acid tasks.",
+      /\bretinol\b|\btretinoin\b|\badapalene\b|benzoyl peroxide|salicylic|glycolic|\baha\b|\bbha\b|chemical exfoliant|harsh actives?/
+    );
+  }
+
+  // Weight direction and numeric sizing need their stated
+  // basis: no loss/gain target without a goal weight or
+  // cut/build goal, and no fixed protein, calorie or water
+  // number invented from missing metrics. One combined gate
+  // keeps the slim prompt slim.
+  const directionKnown =
+    metrics.goalWeightKg !== null ||
+    bodyGoal === "cut" ||
+    bodyGoal === "build" ||
+    has(/body goal[:\s]+(?:cut|build|lose|gain)|goal[:\s][^.\n]*(?:lose weight|gain (?:weight|muscle)|build muscle)/);
+  const numericBans: { label: string; pattern: RegExp }[] = [];
+  if (!directionKnown || bodyGoal === "maintain") {
+    numericBans.push({
+      label: "weight-loss/gain target",
+      pattern:
+        /(?:lose|gain|drop|shed)\s+\d+(?:\.\d+)?\s*(?:kg|lb|lbs|pounds)|weight[- ](?:loss|gain) (?:target|goal)|target weight|goal weight/,
+    });
+  }
+  if (metrics.weightKg === null && !gateMap.has("protein-tracking")) {
+    numericBans.push({
+      label: "numeric protein target (weight unknown)",
+      pattern: /\b\d+\s*g(?:rams?)?\s+(?:of\s+)?protein\b|protein[^.;0-9]{0,15}\d+\s*g\b/,
+    });
+  }
+  if (
+    !(metrics.weightKg !== null && metrics.heightCm !== null && metrics.activityLevel) &&
+    !has(/\bkcal\b/) &&
+    !gateMap.has("calorie-counting")
+  ) {
+    numericBans.push({
+      label: "numeric calorie target (metrics incomplete)",
+      pattern:
+        /\b\d{3,4}\s*(?:kcal|calories?)\s*(?:per day|a day|daily|target|deficit|day)\b|calorie target|(?:under|below|at most|limit(?:ed)? to|eat|consume|intake of)\s*\d{3,4}\s*(?:kcal|calories)\b/,
+    });
+  }
+  if (metrics.waterLabel === null && metrics.weightKg === null) {
+    numericBans.push({
+      label: "fixed water target (baseline unknown)",
+      pattern:
+        /\b\d+(?:\.\d+)?\s*(?:l|litres?|liters?)\b[^.;]{0,25}water|water[^.;]{0,25}\b\d+(?:\.\d+)?\s*(?:l|litres?|liters?)\b|\b\d+\s+glasses of water\b/,
+    });
+  }
+  if (numericBans.length > 0) {
+    add(
+      "invented-numbers",
+      `NO INVENTED NUMBERS/TARGETS: omit ${numericBans.map((x) => x.label).join(", ")}.`,
+      new RegExp(numericBans.map((x) => `(?:${x.pattern.source})`).join("|"))
+    );
+  }
+
+  // Time cap from schedule / time-available / steer text.
+  let timeCapMinutes: number | null = null;
+  const capPatterns: [RegExp, number][] = [
+    [/time available[:\s]*(\d+(?:\.\d+)?)\s*(?:minutes?|mins?)\b/, 1],
+    [/time available[:\s]*(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b/, 60],
+    [/(?:only|just|max(?:imum)?|up to|have|got)\s+(\d+(?:\.\d+)?)\s*(?:minutes?|mins?)\b/, 1],
+    [/(\d+(?:\.\d+)?)\s*(?:minutes?|mins?)\s*(?:a day|daily|per day|each day)\b/, 1],
+    [/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\s*(?:a day|daily|per day|each day)\b/, 60],
+  ];
+  for (const [pattern, mult] of capPatterns) {
+    const n = firstNumber(text, pattern);
+    if (n !== null) {
+      timeCapMinutes = Math.round(n * mult);
+      break;
+    }
+  }
+  if (timeCapMinutes === null && has(/half an hour/)) timeCapMinutes = 30;
+  if (timeCapMinutes !== null && (timeCapMinutes < 5 || timeCapMinutes > 600)) {
+    timeCapMinutes = null;
+  }
+
+  // Generic fixed-template titles are banned unless the audit
+  // text explicitly supports that exact task. A specific title
+  // naming this user's action and basis always passes.
+  const genericTitles: { pattern: RegExp; support: RegExp }[] = [
+    { pattern: /protein[- ]anchored meals?/, support: /protein[- ]anchored meals?/ },
+    { pattern: /(?:cut|reduce|drop) liquid calories|liquid calories/, support: /liquid calories|soda|soft drinks?|sugary drinks?/ },
+    { pattern: /walk\s+10,?000 steps|10,?000 steps/, support: /10,?000 steps|step (?:target|goal)/ },
+    { pattern: /book (?:the |a )?hair ?cut|get a hair ?cut/, support: /(?:want|book|get|need|goal)[^.\n]{0,30}hair ?cut|hair ?cut[^.\n]{0,20}(?:goal|wanted|booked)/ },
+    { pattern: /^(?:drink more water|stay hydrated|hydrate daily)\b/, support: /water (?:goal|intake|target)|drink more water|dehydrat/ },
+    { pattern: /^eat more protein\b|increase protein intake/, support: /eat more protein|protein (?:goal|target|intake)/ },
+    { pattern: /(?:get|sleep) (?:8|eight) hours/, support: /(?:8|eight) hours? (?:of )?sleep|sleep (?:goal|target)/ },
+    { pattern: /balanced diet|cut (?:out )?sugar|reduce sugar/, support: /sugar|balanced diet/ },
+    { pattern: /^(?:morning|evening|night) skincare routine$/, support: /skincare routine/ },
+    { pattern: /fix (?:your )?posture|stand up straight/, support: /posture/ },
+    { pattern: /^(?:exercise|workout) (?:daily|regularly)\b/, support: /exercise (?:daily|regularly)|daily workout/ },
+    { pattern: /^meal prep\b/, support: /meal prep/ },
+  ];
+  const unsupportedGeneric = genericTitles.filter(
+    (g) => !g.support.test(text)
+  );
+  if (unsupportedGeneric.length > 0) {
+    add(
+      "generic-template",
+      "NO GENERIC TEMPLATE TITLES: every title must name this user's specific action and basis, not a fixed template.",
+      new RegExp(
+        unsupportedGeneric.map((g) => `(?:${g.pattern.source})`).join("|"),
+        "i"
+      ),
+      /(?!)/ 
+    );
+  }
+
+  // Every ruled-out / does-not-use item becomes a ban, mapped to
+  // a known pattern when possible, otherwise banned as its own
+  // phrase so a stated dislike can never reappear as a task.
+  const ruledOutMap: [RegExp, string, RegExp][] = [
+    [/cold showers?/, "cold-shower", /cold showers?/],
+    [/meditation|mindfulness/, "meditation", /\bmeditation\b|\bmindfulness\b/],
+    [/journal/, "journaling", /\bjournal(?:ing)?\b/],
+    [/fasting/, "fasting", /\bfasting\b|intermittent fasting/],
+    [/weigh[- ]?ins?|the scale|weighing/, "weigh-in", /weigh[- ]?ins?|step on the scale|weigh yourself/],
+    [/mirror checks?|checking (?:the )?mirror/, "mirror-check", /mirror checks?|check (?:the )?mirror/],
+    [/selfies?|progress photos?/, "selfies", /\bselfies?\b|progress photos?/],
+    [/early (?:mornings?|wake)/, "early-wake", /early (?:morning|wake)|wake (?:up )?at [0-5](?::\d{2})?\s*am/],
+    [/caffeine|coffee/, "caffeine", /\bcaffeine\b|\bcoffee\b|energy drinks?/],
+    [/social media/, "social-media", /social media/],
+  ];
+  for (const item of ruledOut) {
+    let mapped = false;
+    for (const [match, id, pattern] of ruledOutMap) {
+      if (match.test(item)) {
+        add(id, `RULED OUT: never assign ${item}.`, pattern);
+        mapped = true;
+      }
+    }
+    if (mapped) continue;
+    const core = item
+      .replace(/^(?:no|not|avoid|don'?t want|do not want|never)\s+/, "")
+      .replace(/^(?:to\s+)/, "")
+      .trim();
+    const words = core.split(/\s+/).filter((w) => w.length > 2);
+    if (words.length >= 1 && words.length <= 4 && core.length >= 3) {
+      const escaped = words
+        .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join("\\s+");
+      add(
+        `ruled-out-${core.replace(/[^a-z0-9]+/g, "-")}`,
+        `RULED OUT: never assign ${item}.`,
+        new RegExp(`\\b${escaped}s?\\b`)
+      );
+    }
+  }
+
+  const gates = [...gateMap.values()];
+  const weightNumbers: number[] = [];
+  if (metrics.weightKg !== null) weightNumbers.push(metrics.weightKg);
+  if (metrics.goalWeightKg !== null) weightNumbers.push(metrics.goalWeightKg);
+  if (metrics.weightKg !== null && metrics.goalWeightKg !== null) {
+    weightNumbers.push(
+      Math.round(Math.abs(metrics.weightKg - metrics.goalWeightKg) * 10) / 10
+    );
+  }
+  return {
+    gates,
+    exclusions: gates.map((g) => g.instruction),
+    ruledOut: [...new Set(ruledOut)],
+    ownedProducts,
+    timeCapMinutes,
+    requireWhyCitation: !opts?.language,
+    metrics,
+    allowedMetricNumbers: {
+      heightCm: metrics.heightCm !== null ? [metrics.heightCm] : [],
+      weightKg: weightNumbers,
+      bodyFatPct: metrics.bodyFatPct !== null ? [metrics.bodyFatPct] : [],
+      waistCm: metrics.waistCm !== null ? [metrics.waistCm] : [],
+      bmi: metrics.bmi !== null ? [metrics.bmi] : [],
+    },
+  };
+}
+
 const SYSTEM_PROMPT = [
+  "Reason in order: weakest scan signal first, then audit metrics, goals, constraints and exclusions, then owned products, then time and budget. No fixed template tasks; every whyYou cites a specific scan, audit, quiz or profile fact.",
   "You are a looksmaxxing coach designing a daily task plan from a face analysis.",
   "You design from the SCORES you are given — never invent scores, never re-judge the face, never promise outcomes.",
   "Your suggestions are FREE: recommend any looksmaxxing method that fits the scores — you are not limited to any list.",
@@ -412,6 +1402,7 @@ const SYSTEM_PROMPT = [
 // wins — but every task is grounded, timed, exact, and honest
 // about its source.
 const DAILY_SYSTEM_PROMPT = [
+  "Reason in order: weakest scan signal first, then audit metrics, goals, constraints and exclusions, then owned products, then time and budget. No fixed template tasks; every whyYou cites a specific scan, audit, quiz or profile fact.",
   "You are a looksmaxxing coach designing ONE guided day — today, fresh this morning — for a specific user.",
   "You design from the PERSONA you are given (their scan scores, last night's audit, check-ins, adherence, goals, attributes, and any real logged meals) and the RESOURCES listed (their protocols, KB excerpts, retrieved methods).",
   "Match resources against the persona: a resource that does not fit this user never makes the day. Never invent scores, never re-judge the face, never promise outcomes.",
@@ -423,6 +1414,7 @@ const DAILY_SYSTEM_PROMPT = [
 ].join(" ");
 
 const INTAKE_TODAY_SYSTEM_PROMPT = [
+  "Reason in order: weakest scan signal first, then audit metrics, goals, constraints and exclusions, then owned products, then time and budget. No fixed template tasks; every whyYou cites a specific scan, audit, quiz or profile fact.",
   "You are a looksmaxxing coach designing TODAY only, the first personal plan after a confirmed Coach intake.",
   "Design exactly two tasks in each of skin, diet, exercise, style and sleep. Ten tasks total, no more.",
   "Use only the capped scan, quiz, Coach Profile, protocol and meal context supplied. Respect allergies, medications, injuries, products, budget, dislikes and schedule exactly.",
@@ -491,7 +1483,8 @@ function sanitisePlanLanguage(raw: unknown): string | null {
   return match && match !== "English" ? match : null;
 }
 
-function buildUserText(
+/** Exported for tests: weekly prompt carries the same gates. */
+export function buildUserText(
   blend: BlendInput,
   geometry: Record<string, unknown> | null,
   quiz: Record<string, unknown> | null,
@@ -539,6 +1532,11 @@ function buildUserText(
   if (coachProfile) {
     lines.push("", "YOUR COACH PROFILE, shared and editable by the user. Respect allergies, medications, injuries, budget, dislikes, products and schedule exactly:", coachProfile);
   }
+  lines.push(
+    ...planGatesPromptBlock(
+      derivePlanGates(quiz, coachProfile, steer, { language: planLanguage })
+    )
+  );
   if (steer) {
     // Slice 4 — Coach customise: the user steered this rebuild
     // ("more focus on skin", "less diet"). Honour the steer by
@@ -754,33 +1752,12 @@ export function buildDailyUserText(
       // Skip the block; the day still builds.
     }
   }
-  // HARD EXCLUSIONS — the persona's attributes (Zayne 2026-11-15:
-  // personalisation means EXCLUDING what doesn't apply). These
-  // override the protocols, the KB excerpts, and the methods.
-  const exclusions: string[] = [];
-  const hairStatus = typeof quiz?.hairStatus === "string" ? quiz.hairStatus : "unknown";
-  const beardStatus = typeof quiz?.beardStatus === "string" ? quiz.beardStatus : "unknown";
-  const wearsGlasses = typeof quiz?.wearsGlasses === "string" ? quiz.wearsGlasses : "unknown";
-  const gender = typeof quiz?.gender === "string" ? quiz.gender : "unknown";
-  if (hairStatus === "bald" || hairStatus === "shaved") {
-    exclusions.push(
-      "NO HAIR TASKS: this user has no hair to cut or style — never assign haircut, styling, or hair-product tasks. Scalp care is fine."
-    );
-  }
-  if (gender === "female" || beardStatus === "none") {
-    exclusions.push(
-      "NO BEARD TASKS: this user has no beard — never assign beard shaping, trimming, or beard-product tasks."
-    );
-  }
-  if (wearsGlasses === "no") {
-    exclusions.push(
-      "NO GLASSES TASKS: this user does not wear glasses — never assign frames or glasses-care tasks."
-    );
-  }
-  if (exclusions.length > 0) {
-    lines.push("", "HARD EXCLUSIONS (absolute — these override everything above):");
-    for (const e of exclusions) lines.push(`- ${e}`);
-  }
+  // HARD EXCLUSIONS: structured gates derived from the quiz and
+  // the Coach Profile text. These override the protocols, the KB
+  // excerpts and the methods, and parsePlan enforces the same
+  // gates so a violating plan retries instead of shipping.
+  const gates = derivePlanGates(quiz, day?.coachProfile, day?.coachSteer, { language: planLanguage });
+  lines.push(...planGatesPromptBlock(gates));
   if (planLanguage) {
     lines.push(
       "",
@@ -841,8 +1818,9 @@ export function buildIntakeTodayUserText(
   );
   if (quiz) {
     const allowed = [
-      "gender", "age", "skinType", "hairStatus", "beardStatus", "wearsGlasses",
-      "bodyGoal", "budget", "sleepHours", "activityLevel", "dietQuality",
+      "gender", "age", "ageRange", "skinType", "hairStatus", "beardStatus",
+      "wearsGlasses", "bodyGoal", "budget", "budgetTier", "sleepHours",
+      "activityLevel", "exerciseFreq", "dietQuality", "heightCm", "weightKg",
       "goals", "skinConcerns",
     ];
     const cappedQuiz: Record<string, unknown> = {};
@@ -868,13 +1846,8 @@ export function buildIntakeTodayUserText(
       lines.push(`- [${protocol.sectionId}] ${protocol.title.slice(0, 90)}: ${protocol.detail.slice(0, 180)}`);
     }
   }
-  const hairStatus = typeof quiz?.hairStatus === "string" ? quiz.hairStatus : "unknown";
-  const beardStatus = typeof quiz?.beardStatus === "string" ? quiz.beardStatus : "unknown";
-  const wearsGlasses = typeof quiz?.wearsGlasses === "string" ? quiz.wearsGlasses : "unknown";
-  const gender = typeof quiz?.gender === "string" ? quiz.gender : "unknown";
-  if (hairStatus === "bald" || hairStatus === "shaved") lines.push("HARD EXCLUSION: no haircut, styling or hair-product tasks.");
-  if (gender === "female" || beardStatus === "none") lines.push("HARD EXCLUSION: no beard tasks.");
-  if (wearsGlasses === "no") lines.push("HARD EXCLUSION: no glasses or frames tasks.");
+  const gates = derivePlanGates(quiz, day?.coachProfile, day?.coachSteer, { language: planLanguage });
+  lines.push(...planGatesPromptBlock(gates));
   if (planLanguage) {
     lines.push("", `LANGUAGE: Write all user-facing text in ${planLanguage}. Keep JSON keys, section ids and addresses in English.`);
   }
@@ -884,7 +1857,7 @@ export function buildIntakeTodayUserText(
     "1. Exactly 2 tasks in each section: skin, diet, exercise, style, sleep.",
     "2. Timed and exact today: morning skin/style, meal-time diet, training window, night sleep.",
     "3. Each task: title, detail, frequency, whyYou, addresses. Payoff optional and short.",
-    "4. No task may clash with products, allergies, medications, injuries, budget, dislikes or schedule in the Coach Profile.",
+    "4. No task may clash with HARD EXCLUSIONS or the Coach Profile. Every whyYou cites a specific fact; unknown basis means omit.",
     "5. Return priority weakest-fixable-first.",
     "",
     "Return exactly this shape, nothing else:",
@@ -1015,6 +1988,10 @@ export interface ParsePlanOptions {
   exactTasksPerSection?: number;
   minTasksTotal?: number;
   maxTasksTotal?: number;
+  /** Hard personalization gates: a violating plan returns null
+   *  and the ladder retries with another model/key. */
+  gates?: PlanGates;
+  bannedPatterns?: RegExp[];
 }
 
 export function parsePlan(
@@ -1107,6 +2084,20 @@ export function parsePlan(
     return null;
   }
   if (!weakestAddressed) return null;
+  if (options.gates && !validatePlanGates(sections, options.gates)) {
+    return null;
+  }
+  if (options.bannedPatterns) {
+    for (const section of sections) {
+      for (const task of section.tasks) {
+        const title = stripNegatedMentions(task.title);
+        const detail = stripNegatedMentions(task.detail);
+        if (options.bannedPatterns.some((re) => re.test(title) || re.test(detail))) {
+          return null;
+        }
+      }
+    }
+  }
 
   const rawPriority = obj.priority;
   const priority: SignalKey[] = [];
@@ -1207,7 +2198,7 @@ async function tryAttempt(
         fatal: false,
         timedOut: false,
         unavailable: false,
-        error: "unparseable plan (shape, task count, or weakest-signal trace)",
+        error: "unparseable plan (shape, task count, weakest-signal trace, or hard personalization gates)",
       };
     }
     return {
@@ -1747,7 +2738,28 @@ export async function POST(req: NextRequest) {
   const isIntakeToday = b.mode === "intake-today";
   const isDaily = b.mode === "daily" || isIntakeToday;
   const reliabilityFirst = b.reliabilityFirst === true || isIntakeToday;
-  const day = isDaily ? parseDayContext(b.day) : null;
+  let day = isDaily ? parseDayContext(b.day) : null;
+  if (isDaily && !day && (coachProfile || steer)) {
+    // Native sends the Coach Profile summary in day.coachProfile
+    // and top-level; a missing day must not drop it.
+    day = parseDayContext({ coachProfile, coachSteer: steer });
+  } else if (isDaily && day) {
+    if (
+      coachProfile &&
+      !(day.coachProfile ?? "").includes(coachProfile.slice(0, 120))
+    ) {
+      day.coachProfile = [day.coachProfile, coachProfile]
+        .filter(Boolean)
+        .join("\n")
+        .slice(0, 8000);
+    }
+    if (steer && !day.coachSteer) day.coachSteer = steer;
+  }
+  // Same inputs the prompt builders gate on, so the printed HARD
+  // EXCLUSIONS and the parsePlan enforcement can never diverge.
+  const planGates = isDaily
+    ? derivePlanGates(quiz, day?.coachProfile, day?.coachSteer, { language: planLanguage })
+    : undefined;
   const protocols = isDaily
     ? parseProtocolPool(b.protocols).slice(
         0,
@@ -1793,6 +2805,7 @@ export async function POST(req: NextRequest) {
           exactTasksPerSection: INTAKE_TODAY_TASKS_PER_SECTION,
           minTasksTotal: INTAKE_TODAY_TASKS_PER_SECTION * 5,
           maxTasksTotal: INTAKE_TODAY_TASKS_PER_SECTION * 5,
+          gates: planGates,
         },
         attemptTimeoutMs: INTAKE_TODAY_LEAD_ATTEMPT_MS,
         maxLeadKeys: 2,
@@ -1801,8 +2814,12 @@ export async function POST(req: NextRequest) {
         leadDeadline: deadline - INTAKE_TODAY_FALLBACK_RESERVE_MS,
       }
     : isDaily
-      ? { systemPrompt: DAILY_SYSTEM_PROMPT, maxOutputTokens: DAILY_MAX_TOKENS }
-      : undefined;
+      ? {
+          systemPrompt: DAILY_SYSTEM_PROMPT,
+          maxOutputTokens: DAILY_MAX_TOKENS,
+          parseOptions: { gates: planGates },
+        }
+      : { parseOptions: { gates: planGates } };
   const result = isDaily || reliabilityFirst
     ? await runLadder(
         LITE_MODEL,
