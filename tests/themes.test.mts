@@ -8,11 +8,13 @@ import {
   nextThemeConfig,
 } from "../src/lib/themes.ts";
 
-// Exactly two complete themes, App Theme primary default.
+// Exactly three complete themes, App Theme primary default.
 assert.deepEqual(
   THEME_PRESETS.map((t) => t.id),
-  ["app-dark", "warm-mint"]
+  ["app-dark", "warm-mint", "studio"]
 );
+assert.equal(isThemeId("studio"), true);
+assert.equal(themeById("studio").name, "Studio");
 assert.equal(DEFAULT_THEME_ID, "app-dark");
 for (const t of THEME_PRESETS) {
   assert.ok(t.traits.length >= 3, `${t.id} traits`);
