@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Card, Eyebrow } from "@/components/ui";
-import AdminGate from "@/components/admin/AdminGate";
+import { useAdmin, useAdminToken } from "@/components/admin/AdminShell";
+import { AdminSkeleton, SaveBar } from "@/components/admin/ui";
 import type {
   AppSettings,
   DeckEntrance,
@@ -72,6 +73,7 @@ const labelCls =
   "mb-1.5 block text-[11px] font-bold uppercase tracking-[0.22em] text-gold";
 
 function SettingsConsole({ token }: { token: string }) {
+  const { toast } = useAdmin();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [meta, setMeta] = useState<
     Record<string, { updated_at: string; updated_by: string | null }>
@@ -191,6 +193,7 @@ function SettingsConsole({ token }: { token: string }) {
       };
       if (!res.ok || !json.settings) {
         setStatus(json.error ?? "Save failed — try again.");
+        toast(json.error ?? "Save failed. Try again.", "error");
         return;
       }
       applyLoaded(json.settings);
@@ -208,8 +211,10 @@ function SettingsConsole({ token }: { token: string }) {
       } else {
         setStatus("Saved — live now.");
       }
+      toast("Saved. Live now.");
     } catch {
       setStatus("Save failed — check your connection and try again.");
+      toast("Save failed. Check your connection.", "error");
     } finally {
       setBusyKey(null);
     }
@@ -235,10 +240,53 @@ function SettingsConsole({ token }: { token: string }) {
     );
   };
 
+  const persuasionValue = () => {
+    const value: Record<string, { title?: string; body?: string }> = {};
+    for (const id of PERSUASION_STEP_IDS) {
+      const title = (persCopy[id]?.title ?? "").trim();
+      const body = (persCopy[id]?.body ?? "").trim();
+      if (title || body) value[id] = { ...(title ? { title } : {}), ...(body ? { body } : {}) };
+    }
+    return value;
+  };
+  const interfaceValue = () => {
+    const value: Record<string, { headline?: string; body?: string; accent?: string; cta?: string }> = {};
+    for (const id of INTERFACE_SCREEN_IDS) {
+      const headline = (ifaceCopy[id]?.headline ?? "").trim();
+      const body = (ifaceCopy[id]?.body ?? "").trim();
+      const accent = (ifaceCopy[id]?.accent ?? "").trim();
+      const cta = (ifaceCopy[id]?.cta ?? "").trim();
+      if (headline || body || accent || cta) {
+        value[id] = { ...(headline ? { headline } : {}), ...(body ? { body } : {}), ...(accent ? { accent } : {}), ...(cta ? { cta } : {}) };
+      }
+    }
+    return value;
+  };
+  const dirtyKeys: string[] = !settings ? [] : [
+    ...(maintOn !== settings.maintenance.on || maintMsg !== settings.maintenance.message ? ["maintenance"] : []),
+    ...(annOn !== settings.announcement.on || annText !== settings.announcement.text ? ["announcement"] : []),
+    ...(featCreator !== settings.features.creator_program || featForum !== settings.features.forum ? ["features"] : []),
+    ...(trialDays !== settings.trial_days ? ["trial_days"] : []),
+    ...(JSON.stringify({ order: deckOrder, entrance: deckEntrance, hidden: deckHidden }) !== JSON.stringify(settings.deck) ? ["deck"] : []),
+    ...(JSON.stringify(persuasionValue()) !== JSON.stringify(settings.persuasion_copy) ? ["persuasion_copy"] : []),
+    ...(JSON.stringify(interfaceValue()) !== JSON.stringify(settings.interface_copy) ? ["interface_copy"] : []),
+  ];
+  const saveAllDirty = async () => {
+    for (const key of dirtyKeys) {
+      if (key === "maintenance") await save(key, { on: maintOn, message: maintMsg });
+      else if (key === "announcement") await save(key, { on: annOn, text: annText });
+      else if (key === "features") await save(key, { creator_program: featCreator, forum: featForum });
+      else if (key === "trial_days") await save(key, trialDays);
+      else if (key === "deck") await save(key, { order: deckOrder, entrance: deckEntrance, hidden: deckHidden });
+      else if (key === "persuasion_copy") await save(key, persuasionValue());
+      else if (key === "interface_copy") await save(key, interfaceValue());
+    }
+  };
+
   const toggleCls = "h-4 w-4 accent-[#e3b94e]";
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:py-16">
+    <div className="mx-auto w-full max-w-4xl">
       <Eyebrow>App settings · admin</Eyebrow>
       <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-bone sm:text-4xl">
         App settings
@@ -246,22 +294,7 @@ function SettingsConsole({ token }: { token: string }) {
       <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
         The switches that run the product. Every one of these is live:
         change it here and the site (and the app, where noted) obeys
-        on the next page load — no code, no deploy.{" "}
-        <Link href="/admin" className="font-semibold text-gold hover:underline">
-          Admin home →
-        </Link>{" "}
-        <Link href="/admin/content" className="font-semibold text-gold hover:underline">
-          All content →
-        </Link>{" "}
-        <Link href="/admin/users" className="font-semibold text-gold hover:underline">
-          Users &amp; Pro →
-        </Link>{" "}
-        <Link href="/admin/portal" className="font-semibold text-gold hover:underline">
-          Portal review →
-        </Link>{" "}
-        <Link href="/admin/forum" className="font-semibold text-gold hover:underline">
-          Forum →
-        </Link>
+        on the next page load — no code, no deploy.
       </p>
 
       {status && (
@@ -269,9 +302,7 @@ function SettingsConsole({ token }: { token: string }) {
       )}
 
       {!settings ? (
-        <Card className="mt-10">
-          <p className="text-sm text-muted">Loading settings…</p>
-        </Card>
+        <div className="mt-10"><AdminSkeleton /></div>
       ) : (
         <div className="mt-8 space-y-6">
           {/* Maintenance */}
@@ -310,7 +341,7 @@ function SettingsConsole({ token }: { token: string }) {
                 onClick={() =>
                   void save("maintenance", { on: maintOn, message: maintMsg })
                 }
-                disabled={busyKey !== null}
+                disabled={busyKey === "maintenance"}
                 className="px-6 py-2.5 text-xs"
               >
                 {busyKey === "maintenance" ? "Saving…" : "Save maintenance"}
@@ -352,7 +383,7 @@ function SettingsConsole({ token }: { token: string }) {
                 onClick={() =>
                   void save("announcement", { on: annOn, text: annText })
                 }
-                disabled={busyKey !== null}
+                disabled={busyKey === "announcement"}
                 className="px-6 py-2.5 text-xs"
               >
                 {busyKey === "announcement" ? "Saving…" : "Save announcement"}
@@ -399,7 +430,7 @@ function SettingsConsole({ token }: { token: string }) {
                     forum: featForum,
                   })
                 }
-                disabled={busyKey !== null}
+                disabled={busyKey === "features"}
                 className="px-6 py-2.5 text-xs"
               >
                 {busyKey === "features" ? "Saving…" : "Save features"}
@@ -440,7 +471,7 @@ function SettingsConsole({ token }: { token: string }) {
             <div className="mt-4">
               <Button
                 onClick={() => void save("trial_days", trialDays)}
-                disabled={busyKey !== null}
+                disabled={busyKey === "trial_days"}
                 className="px-6 py-2.5 text-xs"
               >
                 {busyKey === "trial_days" ? "Saving…" : "Save trial length"}
@@ -564,7 +595,7 @@ function SettingsConsole({ token }: { token: string }) {
                     hidden: deckHidden,
                   })
                 }
-                disabled={busyKey !== null}
+                disabled={busyKey === "deck"}
                 className="px-6 py-2.5 text-xs"
               >
                 {busyKey === "deck" ? "Saving…" : "Save deck"}
@@ -644,7 +675,7 @@ function SettingsConsole({ token }: { token: string }) {
                   }
                   void save("persuasion_copy", value);
                 }}
-                disabled={busyKey !== null}
+                disabled={busyKey === "persuasion_copy"}
                 className="px-6 py-2.5 text-xs"
               >
                 {busyKey === "persuasion_copy"
@@ -815,7 +846,7 @@ function SettingsConsole({ token }: { token: string }) {
                   }
                   void save("interface_copy", value);
                 }}
-                disabled={busyKey !== null}
+                disabled={busyKey === "interface_copy"}
                 className="px-6 py-2.5 text-xs"
               >
                 {busyKey === "interface_copy"
@@ -825,6 +856,13 @@ function SettingsConsole({ token }: { token: string }) {
             </div>
             {metaLine("interface_copy")}
           </Card>
+          <SaveBar
+            dirty={dirtyKeys.length > 0}
+            busy={busyKey !== null}
+            label={`${dirtyKeys.length} section${dirtyKeys.length === 1 ? "" : "s"} with unsaved changes`}
+            onSave={() => void saveAllDirty()}
+            onDiscard={() => settings && applyLoaded(settings)}
+          />
         </div>
       )}
     </div>
@@ -832,7 +870,6 @@ function SettingsConsole({ token }: { token: string }) {
 }
 
 export default function AdminSettingsPage() {
-  return (
-    <AdminGate>{(token) => <SettingsConsole token={token} />}</AdminGate>
-  );
+  const token = useAdminToken();
+  return <SettingsConsole token={token} />;
 }
