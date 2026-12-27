@@ -70,7 +70,7 @@ function StoreBadges() {
         <span><small>Coming soon on the</small><b>App Store</b></span>
       </span>
       <span className="store">
-        <svg viewBox="0 0 512 512" aria-hidden="true"><path fill="#4285F4" d="M151 82Q128 70 128 101v310q0 31 23 19l121-174z" /><path fill="#34A853" d="M151 82l241 156-120 18z" /><path fill="#FBBC05" d="M272 256l120-18q24 18 0 36z" /><path fill="#EA4335" d="M151 430l121-174 120 18z" /></svg>
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M10 4.8C8.2 3.8 6 5.1 6 8v32c0 2.9 2.2 4.2 4 3.2L26 24Z"/><path fill="#34A853" d="M10 4.8 37.5 20.4 26 24Z"/><path fill="#FBBC04" d="M26 24l11.5-3.6c3.2 1.9 3.2 5.3 0 7.2Z"/><path fill="#EA4335" d="M10 43.2 26 24l11.5 3.6Z"/></svg>
         <span><small>COMING SOON ON</small><b>Google Play</b></span>
       </span>
     </div>
