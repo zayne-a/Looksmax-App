@@ -95,6 +95,132 @@ html[data-site-theme="warm-mint"] .btn-ghost {
   border-radius: 4px; text-transform: uppercase; letter-spacing: .12em;
 }
 
+/* ============ Studio: image-led product look (2026-12-27) ============
+   Same content, sections, copy and links. Design only: ivory or
+   near-black gradient, black/white text, left-aligned hero, huge
+   tilted phones, white cards, huge white space. Light is the
+   approved ivory look; dark is its near-black twin. */
+html[data-site-theme="studio"] body {
+  --s-g1: #0a0f0c; --s-g2: #0c120e; --s-g3: #0a1410;
+  --s-ink: #f4f6f2; --s-muted: rgba(244,246,242,.62);
+  --s-card: #131a15; --s-line: #243028; --s-head: rgba(10,15,12,.55);
+  background: linear-gradient(to bottom, var(--s-g1), var(--s-g2), var(--s-g3), var(--s-g2));
+  color: var(--s-ink);
+}
+html[data-site-theme="studio"] body.light {
+  --s-g1: #ffffff; --s-g2: #fffff0; --s-g3: #f0f8ff;
+  --s-ink: #111014; --s-muted: rgba(17,16,20,.6);
+  --s-card: #ffffff; --s-line: #e7e7e2; --s-head: rgba(255,255,255,.55);
+}
+html[data-site-theme="studio"] .home-v11 {
+  --h-bg: var(--s-g2); --h-text: var(--s-ink); --h-muted: var(--s-muted);
+  --h-card: var(--s-card); --h-band: transparent; --h-line: var(--s-line);
+  --h-accent: var(--s-ink); --h-onaccent: var(--s-g1);
+  --h-shadow: rgba(0,0,0,.16);
+  background: transparent; color: var(--s-ink);
+  font-family: var(--font-inter), system-ui, sans-serif;
+}
+html[data-site-theme="studio"] body.light .home-v11 { --h-accent2: #1d7a4d; }
+html[data-site-theme="studio"] body:not(.light) .home-v11 { --h-accent2: #5ee8b0; }
+html[data-site-theme="studio"] .home-v11 section { padding: 150px 5vw 40px; }
+html[data-site-theme="studio"] .home-v11 .hero {
+  text-align: left; max-width: 1280px; padding-top: 40px; padding-bottom: 0;
+}
+html[data-site-theme="studio"] .home-v11 .eyebrow {
+  display: inline-block; border: 1px solid var(--s-line); border-radius: 999px;
+  padding: 8px 14px; background: var(--s-card); color: var(--s-ink);
+  text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 500;
+}
+html[data-site-theme="studio"] .home-v11 h1 {
+  font-size: 52px; line-height: 1.18; font-weight: 700; letter-spacing: -.01em; margin: 16px 0;
+}
+html[data-site-theme="studio"] .home-v11 h1 span { font-weight: 500; color: inherit; }
+html[data-site-theme="studio"] .home-v11 .hero .sub {
+  font-size: 16px; line-height: 1.55; max-width: 510px; margin: 0;
+}
+html[data-site-theme="studio"] .home-v11 .hero .stores { justify-content: flex-start; margin: 22px 0 0; }
+html[data-site-theme="studio"] .home-v11 .store { border-radius: 10px; border-color: #000; padding: 9px 16px; }
+html[data-site-theme="studio"] .home-v11 .store b { font-size: 19px; font-weight: 600; }
+html[data-site-theme="studio"] .home-v11 .stage {
+  margin-top: 54px; padding: 10px 0 0; gap: 34px; overflow: hidden;
+}
+html[data-site-theme="studio"] .home-v11 .blob,
+html[data-site-theme="studio"] .home-v11 .bracket { display: none; }
+html[data-site-theme="studio"] .home-v11 .phonewrap.left { transform: rotate(-2deg) translateY(26px); }
+html[data-site-theme="studio"] .home-v11 .phonewrap.right { transform: rotate(2deg) translateY(26px); }
+html[data-site-theme="studio"] .home-v11 .phonewrap .phone { width: min(320px, 30vw); border-radius: 46px; }
+html[data-site-theme="studio"] .home-v11 .resultphone { width: min(340px, 32vw); border-radius: 46px; }
+html[data-site-theme="studio"] .home-v11 .mealphone { width: min(320px, 30vw); border-radius: 46px; }
+html[data-site-theme="studio"] .home-v11 .tag {
+  background: #fff; color: #14161a; border-radius: 12px; font-size: 13px;
+  box-shadow: 0 10px 26px rgba(0,0,0,.18);
+}
+html[data-site-theme="studio"] .home-v11 .creatorsec,
+html[data-site-theme="studio"] .home-v11 .band,
+html[data-site-theme="studio"] .home-v11 .featuresec {
+  background: transparent; border-block: 0;
+}
+html[data-site-theme="studio"] .home-v11 h2 {
+  font-size: 48px; font-weight: 500; letter-spacing: -.01em; line-height: 1.15; margin: 18px 0 34px;
+}
+html[data-site-theme="studio"] .home-v11 h3 { font-size: 20px; font-weight: 600; }
+html[data-site-theme="studio"] .home-v11 .sub { font-size: 17px; }
+html[data-site-theme="studio"] .home-v11 article,
+html[data-site-theme="studio"] .home-v11 .steps > div,
+html[data-site-theme="studio"] .home-v11 .fcard {
+  background: var(--s-card); border: 1px solid var(--s-line); border-radius: 18px;
+  box-shadow: 0 18px 40px rgba(0,0,0,.08);
+}
+html[data-site-theme="studio"] .home-v11 .fcard { border-radius: 24px; }
+html[data-site-theme="studio"] .home-v11 .fcard:hover { transform: translateY(-6px); }
+html[data-site-theme="studio"] .home-v11 .fxvis { border-radius: 16px; }
+html[data-site-theme="studio"] .home-v11 .btn { border-radius: 999px; }
+html[data-site-theme="studio"] .home-v11 .compare {
+  background: var(--s-card); border-color: var(--s-line); border-radius: 24px;
+  box-shadow: 0 18px 40px rgba(0,0,0,.08);
+}
+html[data-site-theme="studio"] .home-v11 .crow.head { background: transparent; }
+html[data-site-theme="studio"] .home-v11 details {
+  background: var(--s-card); border-color: var(--s-line); border-radius: 18px;
+}
+html[data-site-theme="studio"] .home-v11 .pill {
+  background: var(--s-card); border-color: var(--s-line); color: var(--s-ink);
+}
+html[data-site-theme="studio"] .home-v11 .final { padding-bottom: 90px; }
+html[data-site-theme="studio"] header {
+  background: var(--s-head) !important; border-bottom: 0 !important;
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  color: var(--s-ink);
+}
+html[data-site-theme="studio"] header .text-gold { color: inherit; opacity: .45; }
+html[data-site-theme="studio"] .btn-gold {
+  background: var(--s-ink); color: var(--s-g1); border-radius: 999px;
+}
+html[data-site-theme="studio"] footer {
+  background: transparent !important; border-top: 1px solid var(--s-line) !important;
+  color: var(--s-muted);
+}
+html[data-site-theme="studio"] footer .text-gold { color: var(--s-ink); }
+@media (max-width: 1023px) {
+  html[data-site-theme="studio"] .home-v11 section { padding: 110px 20px 32px; }
+  html[data-site-theme="studio"] .home-v11 .hero { padding-top: 26px; }
+  html[data-site-theme="studio"] .home-v11 h2 { font-size: 40px; }
+  html[data-site-theme="studio"] .home-v11 .hero .stores {
+    flex-direction: column; align-items: flex-start;
+  }
+}
+@media (max-width: 640px) {
+  html[data-site-theme="studio"] .home-v11 h1 { font-size: 44px; letter-spacing: -.02em; }
+  html[data-site-theme="studio"] .home-v11 .stage { gap: 0; margin-top: 34px; }
+  html[data-site-theme="studio"] .home-v11 .phonewrap.right { display: none; }
+  html[data-site-theme="studio"] .home-v11 .phonewrap.left { transform: rotate(-2deg) translate(-46px, 30px); }
+  html[data-site-theme="studio"] .home-v11 .phonewrap.center { transform: rotate(2deg) translateX(-6px); }
+  html[data-site-theme="studio"] .home-v11 .phonewrap .phone { width: 62vw; }
+  html[data-site-theme="studio"] .home-v11 .resultphone { width: 64vw; }
+  html[data-site-theme="studio"] .home-v11 .float.f1 { right: -6px; }
+  html[data-site-theme="studio"] .home-v11 .float.f2 { display: none; }
+}
+
 /* Shared: theme switch should feel instant, not animated mush. */
 html[data-site-theme] body { transition: background-color .25s ease, color .25s ease; }
 @media (prefers-reduced-motion: reduce) {
