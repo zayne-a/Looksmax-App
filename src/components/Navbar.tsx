@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import ThemeToggle from "@/components/ThemeToggle";
-import ThemeSwitcher from "@/components/ThemeSwitcher";
 const links=[
  {href:"/guides",label:"Guides"},
  {href:"/blog",label:"Blog"},
@@ -62,7 +61,6 @@ export default function Navbar(){
      <Link href="/#creators" className="transition hover:text-bone">Creators</Link>
     </nav>
     <div className="hidden items-center gap-3 text-sm font-medium text-muted lg:flex">
-     <ThemeSwitcher className="flex" />
      <ThemeToggle />
      <Link href="/#app" className="btn-gold whitespace-nowrap rounded-full px-5 py-2.5 text-sm font-semibold">Get the app</Link>
     </div>
@@ -76,9 +74,6 @@ export default function Navbar(){
      )}
     </button>
     </div>
-   </div>
-   <div className="flex justify-center pb-3 lg:hidden">
-    <ThemeSwitcher className="flex" />
    </div>
    {open && (
     <div className="pb-5 lg:hidden">
