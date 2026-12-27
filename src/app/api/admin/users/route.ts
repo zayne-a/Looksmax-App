@@ -41,6 +41,9 @@ export async function GET(req: Request) {
   if (!auth) return forbidden();
   const { admin } = auth;
 
+  const detailId = (new URL(req.url).searchParams.get("detail") ?? "").trim();
+  if (detailId) return userDetail(admin, detailId);
+
   const q = (new URL(req.url).searchParams.get("q") ?? "")
     .trim()
     .slice(0, 100);
@@ -169,4 +172,76 @@ export async function POST(req: Request) {
     );
   }
   return NextResponse.json({ ok: true, userId, admin: makeAdmin });
+}
+
+/** GET ?detail=<Account ID> — full operational detail for one user.
+ *  Real rows only; anything not collected yet returns null so the
+ *  drawer can say "not collected yet" instead of inventing data. */
+async function userDetail(
+  admin: NonNullable<ReturnType<typeof import("@/lib/admin-api").serviceClient>>,
+  id: string
+) {
+  if (!UUID_RE.test(id)) {
+    return NextResponse.json({ error: "Invalid Account ID" }, { status: 400 });
+  }
+  const uid = id.toLowerCase();
+  const count = async (table: string, extra?: (q: any) => any) => {
+    let q = admin.from(table).select("id", { count: "exact", head: true }).eq("user_id", uid);
+    if (extra) q = extra(q);
+    const { count: c, error } = await q;
+    return error ? null : (c ?? 0);
+  };
+
+  const [profileRes, authRes, scansRes, activityRes, grantsRes, coachRes] =
+    await Promise.all([
+      admin.from("profiles").select("id, email, created_at, is_premium, is_admin, active_plan_id").eq("id", uid).maybeSingle(),
+      admin.auth.admin.getUserById(uid).catch(() => ({ data: { user: null } })),
+      admin.from("scans").select("id, created_at, overall_score").eq("user_id", uid).order("created_at", { ascending: false }).limit(10),
+      admin.from("user_activity").select("*").eq("user_id", uid).maybeSingle(),
+      admin.from("pro_grants").select("email, user_id, granted_by, created_at").or(`user_id.eq.${uid}`),
+      admin.from("coach_profiles").select("user_id, updated_at").eq("user_id", uid).maybeSingle(),
+    ]);
+
+  const profile = profileRes.data;
+  if (!profile) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  const authUser = authRes.data?.user ?? null;
+
+  const [scanCount, coachMessages, dailyLogs, checkins, plans] = await Promise.all([
+    count("scans"),
+    count("chat_messages", (q) => q.eq("role", "user")),
+    count("daily_logs"),
+    count("checkins"),
+    count("plans"),
+  ]);
+
+  return NextResponse.json({
+    detail: {
+      id: profile.id,
+      email: profile.email,
+      is_premium: profile.is_premium,
+      is_admin: profile.is_admin,
+      is_owner: isOwnerAdminEmail(profile.email ?? ""),
+      active_plan_id: profile.active_plan_id ?? null,
+      profile_created_at: profile.created_at,
+      auth: authUser
+        ? {
+            created_at: authUser.created_at,
+            last_sign_in_at: authUser.last_sign_in_at ?? null,
+            providers: (authUser.identities ?? []).map((i) => i.provider),
+            is_anonymous: Boolean((authUser as { is_anonymous?: boolean }).is_anonymous),
+          }
+        : null,
+      activity: activityRes.data ?? null,
+      counts: {
+        scans: scanCount,
+        coach_messages: coachMessages,
+        daily_logs: dailyLogs,
+        checkins,
+        plans,
+      },
+      recent_scans: scansRes.data ?? [],
+      pro_grants: grantsRes.data ?? [],
+      coach_profile_updated_at: coachRes.data?.updated_at ?? null,
+    },
+  });
 }
