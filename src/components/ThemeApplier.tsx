@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { isThemeId, themeById } from "@/lib/themes";
+import { VISITOR_THEME_KEY } from "@/components/ThemeSwitcher";
 
 /**
  * Applies the admin-chosen complete website theme (2026-12-26).
@@ -16,7 +18,7 @@ import { usePathname } from "next/navigation";
  */
 const KEY = "mewmax-theme-vars";
 const PRESET_KEY = "mewmax-theme-preset";
-const THEME_IDS = ["app-dark", "warm-mint"];
+const THEME_IDS = ["app-dark", "warm-mint", "studio"];
 
 function apply(preset: string, vars: Record<string, string>) {
   const root = document.documentElement;
@@ -74,14 +76,28 @@ export default function ThemeApplier() {
       .then((r) => (r.ok ? r.json() : null))
       .then((json: { preset?: string; vars?: Record<string, string>; primary?: string; toggleEnabled?: boolean } | null) => {
         if (!live || !json?.vars || !json.preset) return;
-        apply(json.preset, json.vars);
+        // A visitor header choice (App | Warm Mint | Studio) wins
+        // over the admin preset until they switch again.
+        let visitor: string | null = null;
+        if (!previewing) {
+          try { visitor = localStorage.getItem(VISITOR_THEME_KEY); } catch { /* ignore */ }
+        }
+        if (isThemeId(visitor)) {
+          const preset = themeById(visitor);
+          apply(preset.id, preset.vars);
+        } else {
+          apply(json.preset, json.vars);
+        }
         if (!previewing) {
           applyPrimary(json);
-          try {
-            localStorage.setItem(KEY, JSON.stringify(json.vars));
-            localStorage.setItem(PRESET_KEY, json.preset);
-          } catch { /* private mode */ }
+          if (!isThemeId(visitor)) {
+            try {
+              localStorage.setItem(KEY, JSON.stringify(json.vars));
+              localStorage.setItem(PRESET_KEY, json.preset);
+            } catch { /* private mode */ }
+          }
         }
+        window.dispatchEvent(new Event("mewmax-theme-config"));
       })
       .catch(() => { /* default theme stands */ });
     return () => { live = false; };
