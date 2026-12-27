@@ -123,7 +123,7 @@ export default function RootLayout({
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{var c=JSON.parse(localStorage.getItem('mewmax-theme-config')||'{}');var v=localStorage.getItem('mewmax-site-theme');var e=c.toggleEnabled!==false&&(v==='light'||v==='dark')?v:(c.primary==='light'?'light':'dark');if(e==='light')document.body.classList.add('light')}catch(e){}",
+              "try{var c=JSON.parse(localStorage.getItem('mewmax-theme-config')||'{}');var qm=new URLSearchParams(location.search).get('mode');var v=(qm==='light'||qm==='dark')?qm:localStorage.getItem('mewmax-site-theme');var e=((qm==='light'||qm==='dark')||c.toggleEnabled!==false)&&(v==='light'||v==='dark')?v:(c.primary==='light'?'light':'dark');if(e==='light')document.body.classList.add('light')}catch(e){}",
           }}
         />
         <script
