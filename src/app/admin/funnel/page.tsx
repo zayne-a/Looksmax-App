@@ -9,8 +9,8 @@ import {
   type FunnelMedia,
   type FunnelSlotDef,
 } from "@/lib/funnel-media";
-import { AdminChecking } from "@/components/admin/AdminGate";
-import NotFoundExperience from "@/components/NotFoundExperience";
+import { useAdminToken } from "@/components/admin/AdminShell";
+import { AdminSkeleton } from "@/components/admin/ui";
 
 /**
  * /admin/funnel — Zayne's own console for the onboarding funnel's
@@ -20,41 +20,27 @@ import NotFoundExperience from "@/components/NotFoundExperience";
  * a non-admin simply gets 404s and sees the not-found state.
  */
 
-type Gate = "loading" | "denied" | "ready";
 
 export default function AdminFunnelPage() {
-  const [gate, setGate] = useState<Gate>("loading");
-  const [token, setToken] = useState<string | null>(null);
+  const token = useAdminToken();
+  const [loaded, setLoaded] = useState(false);
   const [rows, setRows] = useState<FunnelMedia[]>([]);
 
   const load = useCallback(async () => {
-    const sb = getSupabase();
-    if (!sb) {
-      setGate("denied");
-      return;
-    }
-    const { data } = await sb.auth.getSession();
-    const tok = data.session?.access_token ?? null;
-    if (!tok) {
-      setGate("denied");
-      return;
-    }
     try {
       const res = await fetch("/api/admin/funnel", {
-        headers: { Authorization: `Bearer ${tok}` },
+        headers: { Authorization: `Bearer ${token}` },
       });
-      if (!res.ok) {
-        setGate("denied");
-        return;
+      if (res.ok) {
+        const json = (await res.json()) as { rows?: FunnelMedia[] };
+        setRows(json.rows ?? []);
       }
-      const json = (await res.json()) as { rows?: FunnelMedia[] };
-      setRows(json.rows ?? []);
-      setToken(tok);
-      setGate("ready");
     } catch {
-      setGate("denied");
+      // Shell already gated; a failed load leaves slots editable-empty.
+    } finally {
+      setLoaded(true);
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     void load();
@@ -71,12 +57,8 @@ export default function AdminFunnelPage() {
   }, []);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-12 sm:py-16">
-      {gate === "loading" && <AdminChecking />}
-
-      {gate === "denied" && <NotFoundExperience />}
-
-      {gate === "ready" && token && (
+    <div className="mx-auto w-full max-w-4xl">
+      {!loaded ? <AdminSkeleton /> : (
         <>
       <Eyebrow>Funnel media · admin</Eyebrow>
       <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-bone sm:text-4xl">
@@ -87,25 +69,7 @@ export default function AdminFunnelPage() {
         persuasion-step background videos and the testimonial quotes.
         Upload a file or edit the text, hit Save, and the live funnel
         picks it up. A slot with no media (or switched off) simply
-        doesn&apos;t render.{" "}
-        <Link href="/admin" className="font-semibold text-gold hover:underline">
-          Admin home →
-        </Link>{" "}
-        <Link href="/admin/content" className="font-semibold text-gold hover:underline">
-          All content →
-        </Link>{" "}
-        <Link href="/admin/users" className="font-semibold text-gold hover:underline">
-          Users &amp; Pro →
-        </Link>{" "}
-        <Link href="/admin/portal" className="font-semibold text-gold hover:underline">
-          Portal review queues →
-        </Link>{" "}
-        <Link href="/admin/forum" className="font-semibold text-gold hover:underline">
-          Forum →
-        </Link>{" "}
-        <Link href="/admin/settings" className="font-semibold text-gold hover:underline">
-          App settings →
-        </Link>
+        doesn&apos;t render.
       </p>
         <div className="mt-10 space-y-6">
           {FUNNEL_SLOTS.map((def) => (
