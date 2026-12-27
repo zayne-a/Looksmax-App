@@ -124,15 +124,24 @@ html[data-site-theme="studio"] body.light .home-v11 { --h-accent2: #1d7a4d; }
 html[data-site-theme="studio"] body:not(.light) .home-v11 { --h-accent2: #5ee8b0; }
 html[data-site-theme="studio"] .home-v11 section { padding: 150px 5vw 40px; }
 html[data-site-theme="studio"] .home-v11 .hero {
-  text-align: left; max-width: 1280px; padding-top: 40px; padding-bottom: 0;
+  text-align: left; max-width: 1440px; padding-top: 28px; padding-bottom: 24px;
+  display: grid; grid-template-columns: minmax(430px, 1fr) minmax(540px, 1.05fr);
+  column-gap: 36px; align-items: center; align-content: center;
+  grid-template-rows: auto auto auto auto; min-height: calc(100svh - 64px);
 }
+html[data-site-theme="studio"] .home-v11 .hero > .eyebrow,
+html[data-site-theme="studio"] .home-v11 .hero > h1,
+html[data-site-theme="studio"] .home-v11 .hero > .sub,
+html[data-site-theme="studio"] .home-v11 .hero > .stores { grid-column: 1; justify-self: start; }
+html[data-site-theme="studio"] .home-v11 .hero > .eyebrow { align-self: end; }
+html[data-site-theme="studio"] .home-v11 .hero > .stores { align-self: start; }
 html[data-site-theme="studio"] .home-v11 .eyebrow {
   display: inline-block; border: 1px solid var(--s-line); border-radius: 999px;
   padding: 8px 14px; background: var(--s-card); color: var(--s-ink);
   text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 500;
 }
 html[data-site-theme="studio"] .home-v11 h1 {
-  font-size: 52px; line-height: 1.18; font-weight: 700; letter-spacing: -.01em; margin: 16px 0;
+  font-size: clamp(48px, 4.1vw, 62px); line-height: 1.14; font-weight: 700; letter-spacing: -.01em; margin: 16px 0;
 }
 html[data-site-theme="studio"] .home-v11 h1 span { font-weight: 500; color: inherit; }
 html[data-site-theme="studio"] .home-v11 .hero .sub {
@@ -141,16 +150,33 @@ html[data-site-theme="studio"] .home-v11 .hero .sub {
 html[data-site-theme="studio"] .home-v11 .hero .stores { justify-content: flex-start; margin: 22px 0 0; }
 html[data-site-theme="studio"] .home-v11 .store { border-radius: 10px; border-color: #000; padding: 9px 16px; }
 html[data-site-theme="studio"] .home-v11 .store b { font-size: 19px; font-weight: 600; }
+html[data-site-theme="studio"] .home-v11 .stores .store:nth-child(2) svg {
+  width: 38px; height: 38px; margin-inline: -4px;
+}
 html[data-site-theme="studio"] .home-v11 .stage {
-  margin-top: 54px; padding: 10px 0 0; gap: 34px; overflow: hidden;
+  grid-column: 2; grid-row: 1 / span 4; margin: 0; padding: 0; gap: 30px;
+  overflow: visible; align-items: center; justify-content: center;
+}
+html[data-site-theme="studio"] .home-v11 .stage::after {
+  content: ""; position: absolute; z-index: 3; left: 45%; top: 54%;
+  width: 92px; height: 72px; background: var(--s-ink); opacity: .85;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 92 72'%3E%3Cpath d='M4 8c28 44 42 2 76 34M64 29l17 14-20 6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 92 72'%3E%3Cpath d='M4 8c28 44 42 2 76 34M64 29l17 14-20 6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  pointer-events: none;
 }
 html[data-site-theme="studio"] .home-v11 .blob,
 html[data-site-theme="studio"] .home-v11 .bracket { display: none; }
-html[data-site-theme="studio"] .home-v11 .phonewrap.left { transform: rotate(-2deg) translateY(26px); }
-html[data-site-theme="studio"] .home-v11 .phonewrap.right { transform: rotate(2deg) translateY(26px); }
-html[data-site-theme="studio"] .home-v11 .phonewrap .phone { width: min(320px, 30vw); border-radius: 46px; }
-html[data-site-theme="studio"] .home-v11 .resultphone { width: min(340px, 32vw); border-radius: 46px; }
+html[data-site-theme="studio"] .home-v11 .phonewrap.left { transform: rotate(-3deg) translateY(22px); }
+html[data-site-theme="studio"] .home-v11 .phonewrap.center { transform: rotate(2.5deg) translateY(-16px); }
+html[data-site-theme="studio"] .home-v11 .phonewrap.right { display: none; }
+html[data-site-theme="studio"] .home-v11 .phonewrap .phone { width: min(300px, 21.5vw); border-radius: 46px; }
+html[data-site-theme="studio"] .home-v11 .resultphone { width: min(310px, 22vw); border-radius: 46px; }
 html[data-site-theme="studio"] .home-v11 .mealphone { width: min(320px, 30vw); border-radius: 46px; }
+html[data-site-theme="studio"] .home-v11 .stage .tag {
+  left: -14px; bottom: auto; top: 16%; transform: rotate(-4deg); z-index: 4;
+}
+html[data-site-theme="studio"] .home-v11 .stage .float.f2 { left: -24px; top: 7%; z-index: 4; }
+html[data-site-theme="studio"] .home-v11 .stage .float.f1 { right: -20px; top: 20%; z-index: 4; }
 html[data-site-theme="studio"] .home-v11 .tag {
   background: #fff; color: #14161a; border-radius: 12px; font-size: 13px;
   box-shadow: 0 10px 26px rgba(0,0,0,.18);
@@ -203,22 +229,53 @@ html[data-site-theme="studio"] footer {
 html[data-site-theme="studio"] footer .text-gold { color: var(--s-ink); }
 @media (max-width: 1023px) {
   html[data-site-theme="studio"] .home-v11 section { padding: 110px 20px 32px; }
-  html[data-site-theme="studio"] .home-v11 .hero { padding-top: 26px; }
+  html[data-site-theme="studio"] .home-v11 .hero {
+    display: block; min-height: 0; padding-top: 26px; padding-bottom: 0;
+  }
   html[data-site-theme="studio"] .home-v11 h2 { font-size: 40px; }
   html[data-site-theme="studio"] .home-v11 .hero .stores {
     flex-direction: column; align-items: flex-start;
   }
+  html[data-site-theme="studio"] .home-v11 .stage {
+    flex-direction: row; justify-content: center;
+    margin-top: 30px; gap: 22px; overflow: hidden; align-items: flex-start;
+    max-height: 560px; padding-top: 22px;
+  }
+  html[data-site-theme="studio"] .home-v11 .stage .phonewrap { flex: 0 0 auto; width: auto; }
+  html[data-site-theme="studio"] .home-v11 .phonewrap .phone { width: min(300px, 42vw); }
+  html[data-site-theme="studio"] .home-v11 .resultphone { width: min(310px, 44vw); }
 }
 @media (max-width: 640px) {
-  html[data-site-theme="studio"] .home-v11 h1 { font-size: 44px; letter-spacing: -.02em; }
-  html[data-site-theme="studio"] .home-v11 .stage { gap: 0; margin-top: 34px; }
+  html[data-site-theme="studio"] .home-v11 .hero { padding-top: 18px; }
+  html[data-site-theme="studio"] .home-v11 h1 {
+    font-size: 42px; line-height: 1.08; letter-spacing: -.02em; margin: 12px 0;
+  }
+  html[data-site-theme="studio"] .home-v11 .hero .sub { font-size: 15px; line-height: 1.5; }
+  html[data-site-theme="studio"] .home-v11 .hero .stores {
+    flex-direction: row; flex-wrap: nowrap; gap: 8px; margin-top: 16px;
+  }
+  html[data-site-theme="studio"] .home-v11 .hero .store { padding: 7px 10px; gap: 8px; }
+  html[data-site-theme="studio"] .home-v11 .hero .store svg { width: 24px; height: 28px; }
+  html[data-site-theme="studio"] .home-v11 .hero .stores .store:nth-child(2) svg {
+    width: 30px; height: 30px; margin-inline: -3px;
+  }
+  html[data-site-theme="studio"] .home-v11 .hero .store small { font-size: 9px; white-space: nowrap; }
+  html[data-site-theme="studio"] .home-v11 .hero .store b { font-size: 15px; white-space: nowrap; }
+  html[data-site-theme="studio"] .home-v11 .stage {
+    gap: 0; margin-top: 26px; max-height: 452px; padding-top: 20px;
+  }
+  html[data-site-theme="studio"] .home-v11 .stage::after { left: 42%; top: 46%; width: 64px; height: 50px; }
   html[data-site-theme="studio"] .home-v11 .phonewrap.right { display: none; }
-  html[data-site-theme="studio"] .home-v11 .phonewrap.left { transform: rotate(-2deg) translate(-46px, 30px); }
-  html[data-site-theme="studio"] .home-v11 .phonewrap.center { transform: rotate(2deg) translateX(-6px); }
-  html[data-site-theme="studio"] .home-v11 .phonewrap .phone { width: 62vw; }
-  html[data-site-theme="studio"] .home-v11 .resultphone { width: 64vw; }
-  html[data-site-theme="studio"] .home-v11 .float.f1 { right: -6px; }
+  html[data-site-theme="studio"] .home-v11 .phonewrap.left { transform: rotate(-3deg) translate(-4px, 24px); }
+  html[data-site-theme="studio"] .home-v11 .phonewrap.center {
+    margin-left: -52px; transform: rotate(2.5deg) translate(-4px, -6px);
+  }
+  html[data-site-theme="studio"] .home-v11 .phonewrap .phone { width: 54vw; }
+  html[data-site-theme="studio"] .home-v11 .resultphone { width: 56vw; }
+  html[data-site-theme="studio"] .home-v11 .stage .tag { left: 2px; top: 12%; }
+  html[data-site-theme="studio"] .home-v11 .float.f1 { right: -4px; top: 16%; }
   html[data-site-theme="studio"] .home-v11 .float.f2 { display: none; }
+  html[data-site-theme="studio"] .home-v11 .hero + section { padding-top: 64px; }
 }
 
 /* Shared: theme switch should feel instant, not animated mush. */
