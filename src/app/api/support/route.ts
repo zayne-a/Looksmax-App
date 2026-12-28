@@ -526,12 +526,18 @@ interface SupportAttempt {
   extend: () => void;
 }
 
+interface ReplyGenerationOptions {
+  maxOutputTokens?: number;
+  temperature?: number;
+}
+
 function startSupportAttempt(
   keyIndex: number,
   key: string,
   model: string,
   contents: { role: string; parts: { text: string }[] }[],
-  system: string
+  system: string,
+  generation: ReplyGenerationOptions = {}
 ): SupportAttempt {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> = setTimeout(
@@ -568,8 +574,11 @@ function startSupportAttempt(
             systemInstruction: { parts: [{ text: system }] },
             contents,
             generationConfig: {
-              temperature: 0.4,
-              maxOutputTokens: 1024,
+              temperature: generation.temperature ?? 0.4,
+              // Max support stays capped short. Coach passes 4096:
+              // never cap Coach output to make it dumb (Zayne,
+              // 2026-12-28).
+              maxOutputTokens: generation.maxOutputTokens ?? 1024,
               thinkingConfig: { thinkingLevel: "minimal" },
             },
           }),
@@ -647,7 +656,8 @@ async function hedgedSupportWave(
   system: string,
   staggerMs: number,
   deadline: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  generation: ReplyGenerationOptions = {}
 ): Promise<{ attempt: SupportAttempt; firstText: string } | null> {
   return await new Promise((resolve) => {
     const attempts: SupportAttempt[] = [];
@@ -691,7 +701,8 @@ async function hedgedSupportWave(
         keys[keyIndex],
         model,
         contents,
-        system
+        system,
+        generation
       );
       attempts.push(attempt);
       void (async () => {
@@ -758,7 +769,8 @@ async function streamReply(
   contents: { role: string; parts: { text: string }[] }[],
   system: string,
   onDelta: (text: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  generation: ReplyGenerationOptions = {}
 ): Promise<string | null> {
   const deadline = Date.now() + SUPPORT_FIRST_TOKEN_DEADLINE_MS;
   let winner: { attempt: SupportAttempt; firstText: string } | null = null;
@@ -776,7 +788,8 @@ async function streamReply(
       system,
       staggerMs,
       deadline,
-      signal
+      signal,
+      generation
     );
     if (winner) break;
   }
@@ -809,9 +822,10 @@ async function streamReply(
 async function askGeminiReply(
   keys: string[],
   contents: { role: string; parts: { text: string }[] }[],
-  system: string
+  system: string,
+  generation: ReplyGenerationOptions = {}
 ): Promise<string | null> {
-  return await streamReply(keys, contents, system, () => {});
+  return await streamReply(keys, contents, system, () => {}, undefined, generation);
 }
 
 /** Plain-text 200 body — the stream-mode reply shape. Chunks are
@@ -1227,7 +1241,8 @@ async function handleCoach(
       contents,
       coachSystem,
       (text) => responder.delta(text),
-      req.signal
+      req.signal,
+      { maxOutputTokens: 4096, temperature: 0.7 }
     );
     if (req.signal.aborted) return;
     if (reply === null) {
@@ -1243,7 +1258,7 @@ async function handleCoach(
   }
   if (stream) {
     return streamResponse(async (emit) => {
-      const reply = await streamReply(keys, contents, coachSystem, emit, req.signal);
+      const reply = await streamReply(keys, contents, coachSystem, emit, req.signal, { maxOutputTokens: 4096, temperature: 0.7 });
       if (req.signal.aborted) return;
       if (reply === null) {
         emit(COACH_BUSY_REPLY);
@@ -1255,7 +1270,7 @@ async function handleCoach(
     });
   }
 
-  const reply = await askGeminiReply(keys, contents, coachSystem);
+  const reply = await askGeminiReply(keys, contents, coachSystem, { maxOutputTokens: 4096, temperature: 0.7 });
   if (reply) {
     await admin
       .from("chat_messages")

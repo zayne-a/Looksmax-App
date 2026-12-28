@@ -136,10 +136,10 @@ export function coachReplyStyleInstruction(message: string): string {
     return "Reply style: safety. Be direct, do not diagnose, advise qualified care for red flags, and pause risky changes.";
   }
   if (style === "steps") {
-    return "Reply style: instruction. Give clear short steps in order.";
+    return "Reply style: instruction. Give the complete steps in order, with why each step matters and what to watch for. Do not shorten away a needed step or detail.";
   }
   if (style === "audit") {
-    return "Reply style: progress audit. Name the likely cause from real records, then the fix. Do not force a template.";
+    return "Reply style: progress audit. Use your full intelligence on their real records: name the likely cause with the evidence, rule out the weak explanations, then give the fix and how to judge it. Full depth, no fixed length cap, no forced template.";
   }
-  return "Reply style: normal chat. Answer naturally and briefly.";
+  return "Reply style: normal chat. Answer naturally at the depth the question deserves, using their real context where it is relevant. No fixed short cap: simple questions get simple answers, real questions get complete ones.";
 }
