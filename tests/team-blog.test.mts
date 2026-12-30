@@ -22,3 +22,19 @@ const parsed = markdownToBlocks(md);
 assert.equal(parsed.blocks.length, 5);
 assert.deepEqual(parsed.faq, [["Why?","Because."]]);
 console.log("team-blog tests pass");
+
+// Team login: code only, shared path (30 Dec 2026 link bug).
+import { readFileSync } from "node:fs";
+const loginRoute = readFileSync(new URL("../src/app/api/team-login/route.ts", import.meta.url), "utf8");
+assert.match(loginRoute, /shouldCreateUser: false/);
+assert.doesNotMatch(loginRoute, /shouldCreateUser: true/);
+assert.doesNotMatch(loginRoute, /emailRedirectTo/);
+assert.match(loginRoute, /ensureConfirmedAuthUser/);
+assert.match(loginRoute, /findByPathAndEmail/);
+const teamRoute = readFileSync(new URL("../src/app/api/admin/team/route.ts", import.meta.url), "utf8");
+assert.doesNotMatch(teamRoute, /members\.some\(\(m\) => m\.path === path/);
+assert.doesNotMatch(teamRoute, /invites\.some\(\(i\) => i\.path === path/);
+const emailTemplate = readFileSync(new URL("../docs/supabase-team-login-email.html", import.meta.url), "utf8");
+assert.match(emailTemplate, /\{\{ \.Token \}\}/);
+assert.doesNotMatch(emailTemplate, /ConfirmationURL|TokenHash/);
+console.log("team login code-only + shared path tests pass");

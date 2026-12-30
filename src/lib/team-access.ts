@@ -192,6 +192,8 @@ export async function saveInvite(invite: TeamInvite): Promise<boolean> {
   return storePutJson(inviteKey(invite.id), invite);
 }
 
+/** One chosen path serves every invited mod (e.g. /admin-v1 for the
+ *  whole team). Identity is path + invited email, never path alone. */
 export async function findByPath(path: string): Promise<{
   member: TeamMember | null;
   invite: TeamInvite | null;
@@ -201,6 +203,23 @@ export async function findByPath(path: string): Promise<{
     member: members.find((m) => m.path === path && m.status === "active") ?? null,
     invite:
       invites.find((i) => i.path === path && i.status === "pending") ?? null,
+  };
+}
+
+export async function findByPathAndEmail(
+  path: string,
+  email: string
+): Promise<{ member: TeamMember | null; invite: TeamInvite | null }> {
+  const [members, invites] = await Promise.all([listMembers(), listInvites()]);
+  return {
+    member:
+      members.find(
+        (m) => m.path === path && m.email === email && m.status === "active"
+      ) ?? null,
+    invite:
+      invites.find(
+        (i) => i.path === path && i.email === email && i.status === "pending"
+      ) ?? null,
   };
 }
 

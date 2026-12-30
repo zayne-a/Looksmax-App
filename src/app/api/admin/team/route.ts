@@ -58,10 +58,10 @@ export async function POST(req: Request) {
   const ip = clientIp(req);
   const [members, invites] = await Promise.all([listMembers(), listInvites()]);
 
-  const pathTaken = async (path: string, exceptMemberId?: string) => {
-    if (members.some((m) => m.path === path && m.id !== exceptMemberId && m.status === "active"))
-      return true;
-    if (invites.some((i) => i.path === path && i.status === "pending")) return true;
+  // One chosen path (e.g. /admin-v1) works for every invited mod:
+  // sharing it across members and invites is intended. Only a real
+  // public page or shortcut link on that slug conflicts.
+  const pathTaken = async (path: string) => {
     const content = await readSiteContent(auth.admin).catch(() => null);
     if (content?.pages.some((p) => p.slug === path)) return true;
     if (content?.links.some((l) => l.slug === path)) return true;
@@ -112,7 +112,7 @@ export async function POST(req: Request) {
         : member.name;
     const path = body.path === undefined ? member.path : normaliseTeamPath(body.path);
     if (!path) return bad("Path is invalid or reserved.");
-    if (path !== member.path && (await pathTaken(path, member.id)))
+    if (path !== member.path && (await pathTaken(path)))
       return bad(`/${path} is already in use. Choose another path.`);
     const permissions =
       body.permissions === undefined ? member.permissions : cleanPermissions(body.permissions);
@@ -141,7 +141,7 @@ export async function POST(req: Request) {
   if (action === "restore") {
     const member = members.find((m) => m.id === body.memberId);
     if (!member) return bad("Mod not found.");
-    if (await pathTaken(member.path, member.id))
+    if (await pathTaken(member.path))
       return bad(`/${member.path} is now in use. Change the path first.`);
     const next: TeamMember = { ...member, status: "active" };
     if (!(await saveMember(next)))

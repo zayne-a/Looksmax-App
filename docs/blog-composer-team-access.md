@@ -78,11 +78,22 @@ Verified 30 Dec 2026:
 - Until then Supabase sends the code from its own configured sender.
   The login code is still Supabase Auth `signInWithOtp` plus
   `verifyOtp`; no fake sender is used in code.
-- Branded template ready to paste into Supabase Dashboard →
-  Authentication → Email Templates → Magic Link / OTP:
-  `docs/supabase-team-login-email.html`.
-  Subject: `Your MewMax admin code`.
-  It shows the real split logo, MewMax name and `{{ .Token }}`.
+- Code, never a link (fixed 30 Dec 2026 after a real invite sent a
+  Confirm sign up LINK): the team-login route pre-creates and
+  email-confirms the invited auth user server-side, then calls
+  `signInWithOtp` with `shouldCreateUser: false` and no redirect.
+  That stops Supabase choosing the Confirm sign up template for a
+  new email. Defence in depth: paste
+  `docs/supabase-team-login-email.html` into BOTH Supabase Dashboard
+  → Authentication → Email Templates → "Magic link or OTP" AND
+  "Confirm sign up", subject `Your MewMax admin code` for both.
+  The template contains `{{ .Token }}` only: no
+  `{{ .ConfirmationURL }}`, no link anywhere. Until both templates
+  are pasted, Supabase's default Magic link template can still send
+  a link instead of the code.
+- One chosen path works for everyone: `/admin-v1` (or any owner
+  path) can be given to every invite; login matches path + invited
+  email, and inviting a second mod on the same path is allowed.
 - For a real MewMax sender, configure custom SMTP in Supabase
   Authentication settings with a verified sending domain, publish
   the provider DKIM and SPF records in Cloudflare, keep DMARC, then

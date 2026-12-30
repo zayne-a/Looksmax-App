@@ -58,7 +58,7 @@ function teamLoginHtml(path: string): string {
   </form>
   <form id="verifyForm" class="hidden">
     <label for="code">Six-digit code</label>
-    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required placeholder="000000">
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required placeholder="000000">
     <label class="remember"><input id="remember" type="checkbox" checked> Keep me signed in on this browser</label>
     <button id="verifyBtn" type="submit">Open MewMax admin</button>
     <button id="againBtn" class="ghost" type="button">Send a new code</button>

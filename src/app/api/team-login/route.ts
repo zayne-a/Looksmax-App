@@ -6,7 +6,7 @@ import {
   audit,
   clientIp,
   createSession,
-  findByPath,
+  findByPathAndEmail,
   listAudit,
   normaliseEmail,
   normaliseTeamPath,
@@ -29,6 +29,56 @@ function anonClient() {
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anonKey) return null;
   return createClient(url, anonKey, { auth: { persistSession: false } });
+}
+
+function serviceClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return null;
+  return createClient(url, serviceKey, { auth: { persistSession: false } });
+}
+
+/**
+ * Root cause of the link-instead-of-code email (30 Dec 2026): with
+ * shouldCreateUser:true, a brand-new invited email makes Supabase
+ * send the "Confirm sign up" template, which contains a confirmation
+ * LINK, not {{ .Token }}. Fix: the owner already invited this email,
+ * so pre-create and email-confirm the auth user server-side first.
+ * signInWithOtp then always takes the existing-user "Magic link or
+ * OTP" template, which must contain {{ .Token }} and no link (see
+ * docs/supabase-team-login-email.html, applied to BOTH templates).
+ */
+async function ensureConfirmedAuthUser(email: string): Promise<boolean> {
+  const admin = serviceClient();
+  if (!admin) return false;
+  const { error } = await admin.auth.admin.createUser({
+    email,
+    email_confirm: true,
+    user_metadata: { mewmax_team_invited: true },
+  });
+  if (!error) return true;
+  // Already exists: confirm it if it is still unconfirmed, so the
+  // next OTP request cannot fall back to the Confirm sign up link.
+  for (let page = 1; page <= 10; page++) {
+    const { data, error: listError } = await admin.auth.admin.listUsers({
+      page,
+      perPage: 200,
+    });
+    if (listError || !data?.users?.length) return false;
+    const existing = data.users.find(
+      (u) => u.email?.toLowerCase() === email
+    );
+    if (existing) {
+      if (existing.email_confirmed_at) return true;
+      const { error: updateError } =
+        await admin.auth.admin.updateUserById(existing.id, {
+          email_confirm: true,
+        });
+      return !updateError;
+    }
+    if (data.users.length < 200) return false;
+  }
+  return false;
 }
 
 function mainHostOnly(req: Request): boolean {
@@ -54,9 +104,9 @@ export async function POST(req: Request) {
   if (!path || !email)
     return NextResponse.json({ error: "Enter your invited email." }, { status: 400 });
 
-  const { member, invite } = await findByPath(path);
-  const matchedMember = member?.email === email ? member : null;
-  const matchedInvite = invite?.email === email ? invite : null;
+  // Shared path: many mods can use /admin-v1; match this email only.
+  const { member: matchedMember, invite: matchedInvite } =
+    await findByPathAndEmail(path, email);
 
   if (action === "request") {
     // Generic success either way: no oracle for invited emails.
@@ -74,27 +124,26 @@ export async function POST(req: Request) {
         );
       }
       const sb = anonClient();
-      if (sb) {
+      if (sb && (await ensureConfirmedAuthUser(email))) {
+        // Code only: existing confirmed user, no redirect, so no
+        // magic-link/confirm URL is generated for the template.
         await sb.auth.signInWithOtp({
           email,
-          options: {
-            shouldCreateUser: true,
-            emailRedirectTo: `https://mewmax.xyz/${path}`,
-          },
+          options: { shouldCreateUser: false },
         });
       }
       await audit(email, "team.login_request", email, `/${path}`, ip);
     }
     return NextResponse.json({
       ok: true,
-      message: "If that email is invited, a six-digit code is on its way.",
+      message: "If that email is invited, a code is on its way.",
     });
   }
 
   if (action === "verify") {
     const code = typeof body.code === "string" ? body.code.trim() : "";
-    if (!/^\d{6}$/.test(code))
-      return NextResponse.json({ error: "Enter the six-digit code." }, { status: 400 });
+    if (!/^\d{6,10}$/.test(code))
+      return NextResponse.json({ error: "Enter the code from your email." }, { status: 400 });
     if (!matchedMember && !matchedInvite) {
       await audit(email, "team.login_failed", email, `/${path} · not invited`, ip);
       return NextResponse.json({ error: "That code did not work." }, { status: 401 });
