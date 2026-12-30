@@ -55,7 +55,7 @@ async function loadRefs(admin: AdminClient): Promise<JoinedRefs> {
 /** GET — pending queues + recently decided, with creator/account
  *  context joined in and signed URLs for uploaded recordings. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req, "approvals.view");
+  const auth = await requireAdmin(req, ["approvals.view", "approvals.decide"]);
   if (!auth) return forbidden();
   const { admin } = auth;
   const refs = await loadRefs(admin);

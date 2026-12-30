@@ -37,7 +37,7 @@ const UUID_RE =
  *  newest 50. A full Account ID matches that exact profile, which
  *  is how guest accounts (no email) are found. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req, "users.view");
+  const auth = await requireAdmin(req, ["users.view", "users.manage"]);
   if (!auth) return forbidden();
   const { admin } = auth;
 

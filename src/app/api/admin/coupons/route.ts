@@ -57,7 +57,7 @@ async function listCoupons(admin: {
 
 /** GET — every coupon, newest first. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req, "settings.view");
+  const auth = await requireAdmin(req, ["settings.view", "settings.edit"]);
   if (!auth) return forbidden();
   const coupons = await listCoupons(auth.admin);
   if (!coupons) {

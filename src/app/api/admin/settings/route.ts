@@ -33,7 +33,7 @@ function forbidden() {
 
 /** GET — resolved settings + per-key row metadata (updated_at/by). */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req, "settings.view");
+  const auth = await requireAdmin(req, ["settings.view", "settings.edit"]);
   if (!auth) return forbidden();
 
   const settings = await getAppSettings();

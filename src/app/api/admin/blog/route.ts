@@ -28,7 +28,7 @@ function revalidateBlog(slug?: string) {
 }
 
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req, "blogs.view");
+  const auth = await requireAdmin(req, ["blogs.view", "blogs.edit", "blogs.publish", "blogs.delete"]);
   if (!auth) return notFound();
   const posts = await adminBlogPosts();
   return NextResponse.json(

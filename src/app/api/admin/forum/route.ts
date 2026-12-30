@@ -18,7 +18,7 @@ function forbidden() {
 
 /** GET — newest 50 posts + newest 50 comments, handles included. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req, "posts.view");
+  const auth = await requireAdmin(req, ["posts.view", "posts.delete"]);
   if (!auth) return forbidden();
   const { admin } = auth;
 

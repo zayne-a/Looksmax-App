@@ -16,7 +16,7 @@ function forbidden() {
 
 /** GET — every funnel_media row, including inactive ones. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req, "content.view");
+  const auth = await requireAdmin(req, ["content.view", "content.edit", "content.delete"]);
   if (!auth) return forbidden();
   const { data, error } = await auth.admin
     .from("funnel_media")
