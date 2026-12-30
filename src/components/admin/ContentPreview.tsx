@@ -190,35 +190,6 @@ function FunnelVideoPreview({
   );
 }
 
-/** Mirror of the step-6 quote figure in /start (the big quote
- *  treatment quotes get everywhere). */
-function QuotePreview({ item }: { item: PreviewItem }) {
-  return (
-    <div className="px-5 pb-6 pt-12">
-      <StartEyebrow>The research</StartEyebrow>
-      <div className="mt-6">
-        {item.title ? (
-          <figure className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
-            <blockquote className="font-display text-lg font-bold leading-snug">
-              “{item.title}”
-            </blockquote>
-            {item.caption && (
-              <figcaption className="mt-2 text-xs font-bold uppercase tracking-widest text-white/45">
-                {item.caption}
-              </figcaption>
-            )}
-          </figure>
-        ) : (
-          <EmptyNote>
-            Nothing renders on the surface yet — a quote only appears
-            once it has quote text.
-          </EmptyNote>
-        )}
-      </div>
-    </div>
-  );
-}
-
 /** Mirror of the step-6 research card in /start. */
 function ResearchPreview({ item }: { item: PreviewItem }) {
   const hasContent = item.title || item.caption || item.sourceName;
@@ -329,78 +300,6 @@ function OmeglePreview({
   );
 }
 
-/** Animations play as looping media; Lottie JSON has no web player. */
-function AnimationPreview({
-  item,
-  media,
-  ytId,
-}: {
-  item: PreviewItem;
-  media: string;
-  ytId: string | null;
-}) {
-  const isLottie = /\.json(\?|#|$)/i.test(media);
-  return (
-    <div className="px-5 pb-6 pt-12">
-      <StartEyebrow>Animation</StartEyebrow>
-      <div className="mt-6">
-        {!media ? (
-          <EmptyNote>
-            No media yet — add a looping video, GIF or Lottie file and
-            it will play here exactly as the asset plays.
-          </EmptyNote>
-        ) : ytId ? (
-          <div className="aspect-video w-full overflow-hidden rounded-2xl border border-white/10">
-            <iframe
-              width="100%"
-              height="100%"
-              src={`https://www.youtube.com/embed/${ytId}`}
-              title={item.title || "Animation preview"}
-              allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              className="h-full w-full"
-            />
-          </div>
-        ) : isLottie ? (
-          <EmptyNote>
-            Lottie JSON ({media.split("/").pop()}) — it animates in
-            the app; there is no Lottie player on the web side, so
-            this preview can&apos;t play it.
-          </EmptyNote>
-        ) : isImageUrl(media) ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={media}
-            alt={item.title}
-            className="w-full rounded-2xl border border-white/10 object-cover"
-          />
-        ) : (
-          <video
-            src={media}
-            autoPlay
-            muted
-            loop
-            playsInline
-            className="w-full rounded-2xl border border-white/10 object-cover"
-          />
-        )}
-      </div>
-      {(item.title || item.caption) && (
-        <div className="mt-4 text-center">
-          {item.title && (
-            <p className="font-display text-base font-bold">{item.title}</p>
-          )}
-          {item.caption && (
-            <p className="mt-1 text-sm leading-relaxed text-white/65">
-              {item.caption}
-            </p>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** REUSED surface: the real VideoExamples grid + normaliser. */
 function CreatorExamplesPreview({
   item,
@@ -461,10 +360,7 @@ function GenericPreview({
   poster: string;
   ytId: string | null;
 }) {
-  if (item.type === "quote") return <QuotePreview item={item} />;
   if (item.type === "research") return <ResearchPreview item={item} />;
-  if (item.type === "animation")
-    return <AnimationPreview item={item} media={media} ytId={ytId} />;
   return (
     <div className="px-5 pb-6 pt-12">
       <StartEyebrow>Preview</StartEyebrow>
@@ -554,38 +450,16 @@ export default function ContentPreview({
 
   let body: React.ReactNode;
   if (item.collection === "funnel") {
-    body =
-      item.type === "quote" || (item.slot ?? "").startsWith("quote") ? (
-        <QuotePreview item={item} />
-      ) : (
-        <FunnelVideoPreview item={item} media={media} poster={poster} />
-      );
+    body = <FunnelVideoPreview item={item} media={media} poster={poster} />;
   } else if (item.collection === "omegle-clips") {
-    body =
-      item.type === "quote" ? (
-        <QuotePreview item={item} />
-      ) : (
-        <OmeglePreview item={item} media={media} poster={poster} ytId={ytId} />
-      );
+    body = <OmeglePreview item={item} media={media} poster={poster} ytId={ytId} />;
   } else if (
     item.collection === "creator-examples" ||
     item.collection === "replays"
   ) {
     body = <CreatorExamplesPreview item={item} media={media} poster={poster} />;
   } else if (item.collection === "research") {
-    body =
-      item.type === "quote" ? (
-        <QuotePreview item={item} />
-      ) : (
-        <ResearchPreview item={item} />
-      );
-  } else if (item.collection === "animations") {
-    body =
-      item.type === "quote" ? (
-        <QuotePreview item={item} />
-      ) : (
-        <AnimationPreview item={item} media={media} ytId={ytId} />
-      );
+    body = <ResearchPreview item={item} />;
   } else {
     body = (
       <GenericPreview item={item} media={media} poster={poster} ytId={ytId} />
@@ -633,12 +507,6 @@ export default function ContentPreview({
       {!item.active && (
         <p className="mt-2 text-center text-[11px] leading-relaxed text-muted">
           Inactive items don&apos;t appear on any surface.
-        </p>
-      )}
-      {item.collection === "animations" && (
-        <p className="mt-2 text-center text-[11px] leading-relaxed text-muted">
-          Animations are picked up by other surfaces — there&apos;s no
-          single live page for them.
         </p>
       )}
       {liveHref && live && (

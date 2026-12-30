@@ -3,8 +3,14 @@ import { requireAdmin } from "@/lib/admin-api";
 import {
   CONTENT_COLLECTION_IDS,
   CONTENT_TYPES,
+  FUNNEL_CONTENT_SLOTS,
   type ContentType,
 } from "@/lib/content";
+
+const FIXED_SLOTS: Record<string, string[]> = {
+  funnel: FUNNEL_CONTENT_SLOTS,
+  interfaces: ["welcome-media", "hero-media"],
+};
 
 /**
  * /api/admin/content — admin-only management of public.content_items
@@ -30,7 +36,7 @@ const str = (v: unknown, max: number): string | null =>
 /** GET — ALL rows (incl. inactive) for ?collection=<id>, or every
  *  collection when omitted. Ordered collection, sort, created_at. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "content.view");
   if (!auth) return forbidden();
 
   const collection = new URL(req.url).searchParams
@@ -82,7 +88,7 @@ interface ContentBody {
 /** POST — create or save one item. With `id`: update that row. Else
  *  with `slot`: upsert on (collection, slot). Else: insert. */
 export async function POST(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "content.edit");
   if (!auth) return forbidden();
 
   let body: ContentBody;
@@ -126,9 +132,14 @@ export async function POST(req: Request) {
       ? (body.meta as Record<string, unknown>)
       : {};
 
+  const slot = str(body.slot, 200);
+  if (slot && FIXED_SLOTS[collection] && !FIXED_SLOTS[collection].includes(slot)) {
+    return NextResponse.json({ error: "That media slot no longer exists." }, { status: 400 });
+  }
+
   const row = {
     collection,
-    slot: str(body.slot, 200),
+    slot,
     type,
     title: str(body.title, 300),
     caption: str(body.caption, 2000),
@@ -226,7 +237,7 @@ function storagePathFromUrl(url: unknown): string | null {
 /** DELETE — remove one row by { id }; best-effort cleanup of its
  *  content-media storage objects (media + poster). */
 export async function DELETE(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "content.delete");
   if (!auth) return forbidden();
 
   let body: DeleteBody;

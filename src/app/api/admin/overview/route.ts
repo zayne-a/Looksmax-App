@@ -26,7 +26,7 @@ async function num(p: PromiseLike<CountResult>): Promise<number | null> {
 }
 
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "overview.view");
   if (!auth) return forbidden();
   const admin: AdminClient = auth.admin;
 

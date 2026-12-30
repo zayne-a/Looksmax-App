@@ -1,0 +1,90 @@
+# Blog composer and team access
+
+Live design, 30 Dec 2026.
+
+## Doors
+
+- Owner admin stays on `ad.mewmax.xyz/kv2`, then `/admin`.
+- Mods sign in on the main domain at an owner-chosen path, for
+  example `mewmax.xyz/admin-v1`.
+- The mod enters the exact invited email, receives a six-digit
+  Supabase Auth email code, and lands in the same `/admin`
+  dashboard filtered by permissions.
+- The chosen path is hiding only. Security is invited email plus
+  one-time code plus server-side permission checks on every API.
+- Sidebar has one **Team access** item. It opens the full control
+  page: invite, permissions, sessions, audit, revoke.
+- Revoke marks the mod revoked and deletes every server session
+  immediately. Permission changes apply on the next request.
+
+## Storage
+
+The Supabase project has no `blog_posts` or team tables and this
+environment has no DDL path, so state is stored as private JSON
+objects in the existing private R2 bucket:
+
+- `admin-state/members/<id>.json`
+- `admin-state/invites/<id>.json`
+- `admin-state/sessions/<sha256-token>.json`
+- `admin-state/audit/<timestamp>-<id>.json`
+- `blog-posts/<slug>.json`
+
+Hero images upload to the public `mewmax-media` R2 bucket and are
+served from `media.mewmax.xyz`. Existing bundled posts seed into
+R2 on first admin blog open with identical slugs and content;
+data-URI heroes upload to media R2 when possible. Public blog,
+post pages, sitemap and RSS merge stored live or scheduled-due
+posts over bundled posts, so a storage failure falls back to the
+bundled blog instead of blanking it.
+
+`supabase/migrations/2026-12-30-blog-team-access.sql` contains the
+equivalent table schema for a future move to Postgres. It is not
+required for the R2-backed implementation.
+
+## Permissions
+
+Stored truth is an action list, for example `blogs.edit`,
+`blogs.publish`, `approvals.decide`, `posts.delete`,
+`users.manage`, `themes.publish`, `settings.edit`, `team.manage`.
+Hiding a sidebar item is presentation only; each admin API asks
+for its exact permission. Owner bearer tokens are accepted only
+on the admin host. Mod session cookies are accepted only on the
+main host.
+
+## Blog composer
+
+Desktop admin composer at `/admin/blog`: list, filters, markdown
+toolbar, autosave, hero upload, SEO checks, schedule in IST,
+publish, trash and restore. Draft, publish and delete are
+separate permissions. Publishing updates the stored post and
+revalidates `/blog`, the post page, sitemap and RSS. No code push
+and no deployment per post.
+
+## Loading
+
+Admin and blog loading states show the real MewMax split logo
+(`/logo.svg`) and the MewMax name with skeletons. Never a blank
+screen.
+
+## Supabase email sender and template
+
+Verified 30 Dec 2026:
+
+- Supabase Auth email is enabled.
+- `mewmax.xyz` cannot yet send branded mail itself: null MX
+  (`0 .`), SPF `v=spf1 -all`, DMARC `p=reject`, and no DKIM record
+  found. Do not claim a `mewmax.xyz` sender until custom SMTP and
+  its DKIM/SPF records are configured and a real code email passes.
+- Until then Supabase sends the code from its own configured sender.
+  The login code is still Supabase Auth `signInWithOtp` plus
+  `verifyOtp`; no fake sender is used in code.
+- Branded template ready to paste into Supabase Dashboard →
+  Authentication → Email Templates → Magic Link / OTP:
+  `docs/supabase-team-login-email.html`.
+  Subject: `Your MewMax admin code`.
+  It shows the real split logo, MewMax name and `{{ .Token }}`.
+- For a real MewMax sender, configure custom SMTP in Supabase
+  Authentication settings with a verified sending domain, publish
+  the provider DKIM and SPF records in Cloudflare, keep DMARC, then
+  send a test code to an invited mod and confirm sender, code and
+  login before calling it branded.

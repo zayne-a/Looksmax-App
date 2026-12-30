@@ -1,11 +1,14 @@
 // Blog post template: canonical, OG/Twitter, BlogPosting + FAQ + breadcrumb
 // schema, hero image, block renderer, FAQ, related posts, internal links.
 import Link from "next/link";
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { Card, Eyebrow } from "@/components/ui";
 import { RevealLite as Reveal } from "@/components/RevealLite";
-import { BLOG_POSTS, getPost, type BlogBlock } from "@/lib/blog";
+import { BLOG_POSTS, type BlogBlock } from "@/lib/blog";
+import { publicBlogPost, publicBlogPosts } from "@/lib/blog-store";
 import { SITE_URL } from "@/lib/site-url";
+
 
 export function generateStaticParams() {
   return BLOG_POSTS.map((p) => ({ slug: p.slug }));
@@ -17,7 +20,8 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const post = getPost(slug);
+  await connection();
+  const post = await publicBlogPost(slug);
   if (!post) return { title: "Blog — MewMax" };
   const url = `/blog/${post.slug}`;
   return {
@@ -169,9 +173,10 @@ export default async function BlogPostPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const post = getPost(slug);
+  await connection();
+  const post = await publicBlogPost(slug);
   if (!post) notFound();
-  const related = BLOG_POSTS.filter((p) => p.slug !== post.slug).slice(0, 2);
+  const related = (await publicBlogPosts()).filter((p) => p.slug !== post.slug).slice(0, 2);
   const url = `${SITE_URL}/blog/${post.slug}`;
   const jsonLd = {
     "@context": "https://schema.org",

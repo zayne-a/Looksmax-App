@@ -491,8 +491,9 @@ function SettingsConsole({ token }: { token: string }) {
               the app. The first page in the list is the page the deck
               opens on; arrows reorder. Pick how pages come in, and
               hide any page but Overall — Overall always shows (it
-              carries the free score). Applies over the air: no app
-              update needed.
+              carries the free score). Live in the app: it refetches
+              this setting on foreground, so save, reopen the app, then
+              open a result. No app update needed.
             </p>
             <div className="mt-4 flex flex-col gap-2">
               {deckOrder.map((id, index) => {

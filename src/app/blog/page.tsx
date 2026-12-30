@@ -1,10 +1,12 @@
 // Blog index. Featured latest
 // post, category chips, card grid, internal links to guides/learn/creator.
 import { Suspense } from "react";
+import { connection } from "next/server";
 import Link from "next/link";
 import { Card, Eyebrow } from "@/components/ui";
 import BlogLoading from "./BlogLoading";
-import { BLOG_POSTS, BLOG_CATEGORIES } from "@/lib/blog";
+import { BLOG_CATEGORIES } from "@/lib/blog";
+import { publicBlogPosts } from "@/lib/blog-store";
 import { SITE_URL } from "@/lib/site-url";
 
 export const metadata = {
@@ -45,11 +47,14 @@ export default function BlogPage(props: {
   );
 }
 
+
 async function BlogIndex({
   searchParams,
 }: {
   searchParams: Promise<{ category?: string }>;
 }) {
+  await connection();
+  const BLOG_POSTS = await publicBlogPosts();
   const { category } = await searchParams;
   const active = BLOG_CATEGORIES.find((c) => catSlug(c) === category);
   const visible = active

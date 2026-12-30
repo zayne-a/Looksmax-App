@@ -1,4 +1,5 @@
 import { Eyebrow } from "@/components/ui";
+import BrandLoading from "@/components/BrandLoading";
 
 /**
  * Instant blog shell. Shown during navigation and while the
@@ -9,7 +10,8 @@ import { Eyebrow } from "@/components/ui";
 export default function BlogLoading() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6" aria-busy="true">
-      <Eyebrow>The MewMax Blog</Eyebrow>
+      <BrandLoading label="Loading the MewMax blog…" compact />
+      <div className="mt-8"><Eyebrow>The MewMax Blog</Eyebrow></div>
       <h1 className="font-display mt-3 max-w-2xl text-4xl font-extrabold tracking-tight text-bone sm:text-5xl">
         How it actually works.{" "}
         <span className="text-gold">Explained properly.</span>

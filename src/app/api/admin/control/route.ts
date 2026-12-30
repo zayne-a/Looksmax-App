@@ -2,6 +2,7 @@ import { cloudflareReadiness } from "@/lib/cloudflare-edge";
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { requireAdmin, type AdminClient } from "@/lib/admin-api";
+import { audit, clientIp, hasPermission, type Permission } from "@/lib/team-access";
 import { THEME_PRESETS, nextThemeConfig, resolveThemeConfig, type ThemeAction } from "@/lib/themes";
 import { adminHostEnforced, allowedAdminHosts } from "@/lib/admin-host";
 import {
@@ -120,7 +121,7 @@ const LINK_TARGETS: { label: string; group: string; url: string }[] = [
 ];
 
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, ["overview.view", "themes.view", "settings.view", "content.view", "users.view"]);
   if (!auth) return forbidden();
   const admin = auth.admin;
   const since30 = new Date(Date.now() - 30 * 86400000).toISOString();
@@ -215,9 +216,15 @@ export async function GET(req: Request) {
     cfListDnsRecords(SITE_HOST),
   ]);
 
+  const can = (permission: Permission) => hasPermission(auth.actor, permission);
+  const showOverview = can("overview.view");
+  const showUsers = showOverview || can("users.view");
+  const showThemes = showOverview || can("themes.view");
+  const showSettings = showOverview || can("settings.view");
+  const showContent = showOverview || can("content.view");
   return NextResponse.json({
     generatedAt: new Date().toISOString(),
-    counts: {
+    counts: showOverview ? {
       totalUsers, proUsers, adminUsers, totalScans, signups7d, scans7d,
       pendingVerifications, pendingSubmissions, forumPosts, coupons,
       avgScore30d: scoreN ? Math.round((scoreSum / scoreN) * 100) / 100 : null,
@@ -229,30 +236,35 @@ export async function GET(req: Request) {
         totalUsers && totalScans !== null
           ? Math.round((totalScans / totalUsers) * 100) / 100
           : null,
+    } : {
+      totalUsers: null, proUsers: null, adminUsers: null, totalScans: null,
+      signups7d: null, scans7d: null, pendingVerifications: null,
+      pendingSubmissions: null, forumPosts: null, coupons: null,
+      avgScore30d: null, proSharePct: null, scansPerUser: null,
     },
-    series: {
+    series: showOverview ? {
       signups: series30(profileRows.error ? null : profileRows.data),
       scans: series30(scanRows.error ? null : scanRows.data),
-    },
-    engineMix,
-    jobs,
-    jobsSource: jobs ? "scan_jobs table" : "scan_jobs migration not applied yet",
-    recentUsers: recentUsers.error ? [] : recentUsers.data,
-    engineConfig,
+    } : { signups: [], scans: [] },
+    engineMix: showOverview ? engineMix : {},
+    jobs: showOverview ? jobs : null,
+    jobsSource: showOverview ? (jobs ? "scan_jobs table" : "scan_jobs migration not applied yet") : "hidden by permission",
+    recentUsers: showUsers && !recentUsers.error ? recentUsers.data : [],
+    engineConfig: showSettings ? engineConfig : DEFAULT_ENGINE_CONFIG,
     theme: {
-      active: resolveThemeConfig(settingsMap.site_theme ?? null),
+      active: showThemes ? resolveThemeConfig(settingsMap.site_theme ?? null) : resolveThemeConfig(null),
       presets: THEME_PRESETS.map((t) => ({
         id: t.id, name: t.name, mood: t.mood, traits: t.traits,
       })),
     },
-    settings: {
+    settings: showSettings ? {
       maintenance: settingsMap.maintenance ?? null,
       announcement: settingsMap.announcement ?? null,
       features: settingsMap.features ?? null,
       trialDays: settingsMap.trial_days ?? null,
       meta: settingsMeta,
-    },
-    readiness: {
+    } : { maintenance: null, announcement: null, features: null, trialDays: null, meta: {} },
+    readiness: showOverview ? {
       paidKeyConfigured: Boolean(process.env.SCORE_GEMINI_API_KEY?.trim()),
       geminiPoolKeys: poolCount,
       supabaseService: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
@@ -263,19 +275,25 @@ export async function GET(req: Request) {
       engineForceEnv: process.env.SCORE_ENGINE_FORCE ?? null,
       adminHostEnforced: adminHostEnforced(),
       adminHosts: allowedAdminHosts(),
+    } : {
+      paidKeyConfigured: false, geminiPoolKeys: 0, supabaseService: false,
+      cloudflareConfigured: false, engineForceEnv: null,
+      adminHostEnforced: adminHostEnforced(), adminHosts: [],
     },
-    domains: [
+    domains: showOverview ? [
       { host: SITE_HOST, role: "Live website + API", state: "live", dns: dnsCurrent, ssl: "Vercel managed" },
       { host: "mewmax.xyz", role: "Live launch domain, Hostinger registrar, Cloudflare DNS, Vercel origin", state: "live", dns: dnsAi, ssl: "live" },
       { host: "mewmax.app", role: "Future spare domain", state: "not connected", dns: dnsApp, ssl: "after DNS" },
       { host: "app.mewmax.xyz", role: "Planned app/API subdomain", state: "planned", dns: null, ssl: "after DNS" },
       { host: "ad.mewmax.xyz", role: "Admin login /kv2 only here, main host /kv2 404, Cloudflare Access later", state: adminHostEnforced() ? "live, enforced" : "transition", dns: null, ssl: "live" },
-    ],
-    links,
-    siteContent,
-    cloudflareDns: cfDns.ok
-      ? { state: "connected", detail: "Live DNS records from Cloudflare.", records: cfDns.data }
-      : { state: cfDns.state, detail: cfDns.detail, records: [] },
+    ] : [],
+    links: showOverview ? links : [],
+    siteContent: showContent ? siteContent : { pages: [], links: [], subdomains: [] },
+    cloudflareDns: !showOverview
+      ? { state: "hidden", detail: "Hidden by permission", records: [] }
+      : cfDns.ok
+        ? { state: "connected", detail: "Live DNS records from Cloudflare.", records: cfDns.data }
+        : { state: cfDns.state, detail: cfDns.detail, records: [] },
   });
 }
 
@@ -285,7 +303,7 @@ const ENGINE_IDS: EngineId[] = [
 const WARM_PATHS = ["/", "/learn", "/guides", "/toolbox", "/pricing", "/vault", "/how-the-scan-works"];
 
 export async function POST(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, ["settings.edit", "themes.publish", "content.edit", "content.delete", "overview.view"]);
   if (!auth) return forbidden();
   let body: Record<string, unknown>;
   try {
@@ -294,6 +312,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
   const action = body.action;
+  const actionPermission: Record<string, Permission> = {
+    setEngine: "settings.edit", rollbackHybrid: "settings.edit",
+    setTheme: "themes.publish", rollbackTheme: "themes.publish",
+    warmPages: "overview.view",
+    savePage: "content.edit", saveLink: "content.edit", createSubdomain: "content.edit",
+    deletePage: "content.delete", deleteLink: "content.delete", deleteSubdomainPlan: "content.delete",
+  };
+  const needed = actionPermission[String(action)];
+  if (!needed || !hasPermission(auth.actor, needed)) return forbidden();
+  await audit(auth.actor.email, `control.${String(action)}`, "control", "", clientIp(req));
 
   if (action === "setEngine" || action === "rollbackHybrid") {
     const { data: currentRow } = await auth.admin
@@ -323,13 +351,11 @@ export async function POST(req: Request) {
         automatedApproved: body.automatedApproved === true,
       });
     }
-    const { data: caller } = await auth.admin
-      .from("profiles").select("email").eq("id", auth.userId).single();
     const { error } = await auth.admin.from("app_settings").upsert(
       {
         key: "scoring_engine", value: next,
         updated_at: new Date().toISOString(),
-        updated_by: typeof caller?.email === "string" ? caller.email : "admin",
+        updated_by: auth.actor.email,
       },
       { onConflict: "key" }
     );
@@ -353,11 +379,9 @@ export async function POST(req: Request) {
     const next = nextThemeConfig(current, themeAction);
     if (!next)
       return NextResponse.json({ error: "Unknown theme" }, { status: 400 });
-    const { data: caller } = await auth.admin
-      .from("profiles").select("email").eq("id", auth.userId).single();
     const { error } = await auth.admin.from("app_settings").upsert(
       { key: "site_theme", value: next, updated_at: new Date().toISOString(),
-        updated_by: typeof caller?.email === "string" ? caller.email : "admin" },
+        updated_by: auth.actor.email },
       { onConflict: "key" }
     );
     if (error)
@@ -381,9 +405,7 @@ export async function POST(req: Request) {
     "createSubdomain", "deleteSubdomainPlan",
   ];
   if (siteActions.includes(String(action))) {
-    const { data: caller } = await auth.admin
-      .from("profiles").select("email").eq("id", auth.userId).single();
-    const updatedBy = typeof caller?.email === "string" ? caller.email : "admin";
+    const updatedBy = auth.actor.email;
     const now = new Date().toISOString();
     const content = await readSiteContent(auth.admin);
     const bad = (error: string) => NextResponse.json({ error }, { status: 400 });

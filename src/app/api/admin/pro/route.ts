@@ -202,7 +202,7 @@ async function deleteGrants(
 
 /** GET — the owner roster + every current Pro grant. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "users.view");
   if (!auth) return forbidden();
 
   const withUserId = await auth.admin
@@ -243,7 +243,7 @@ export async function GET(req: Request) {
  *  needs the account to exist (404 when it does not) and flips
  *  premium on that exact profile right away. */
 export async function POST(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "users.manage");
   if (!auth) return forbidden();
 
   const { email: bodyEmail, accountId } = await readBody(req);
@@ -339,7 +339,7 @@ export async function POST(req: Request) {
  *  admins can NEVER be revoked; any other admin's premium is left
  *  untouched (their access doesn't come from the grant list). */
 export async function DELETE(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "users.manage");
   if (!auth) return forbidden();
 
   const { email: bodyEmail, accountId } = await readBody(req);

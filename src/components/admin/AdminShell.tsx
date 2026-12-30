@@ -22,9 +22,15 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { getSupabase } from "@/lib/supabase";
+import { AdminActorContext, type AdminActor } from "./AdminGate";
+
+export type { AdminActor };
 
 interface AdminContextValue {
   token: string;
+  actor: AdminActor;
+  permissions: string[];
+  has: (permission: string) => boolean;
   toast: (message: string, kind?: "ok" | "error") => void;
   confirm: (opts: {
     title: string;
@@ -59,6 +65,8 @@ interface NavItem {
   group: string;
   keywords: string;
   icon: ReactNode;
+  /** Permission prefixes that reveal this item to a mod. Owner sees all. */
+  perms: string[];
 }
 
 const I = {
@@ -70,19 +78,22 @@ const I = {
   film: (<><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m10 9.5 5 2.5-5 2.5v-5Z" /></>),
   ticket: (<><path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6Z" /><path d="M13 5v2M13 11v2M13 17v2" /></>),
   phone: (<><rect x="7" y="2" width="10" height="20" rx="2.5" /><path d="M11 18h2" /></>),
+  pen: (<><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3Z" /></>),
+  key: (<><circle cx="8" cy="15" r="4.5" /><path d="m11.2 11.8 8.3-8.3M16 7l3 3M13.5 9.5l2.5 2.5" /></>),
   gear: (<><circle cx="12" cy="12" r="3" /><path d="M19 12a7 7 0 0 0-.14-1.4l2.1-1.63-2-3.46-2.49 1a7 7 0 0 0-2.42-1.4L13.66 2h-3.32L9.95 5.11a7 7 0 0 0-2.42 1.4l-2.49-1-2 3.46L5.14 10.6A7 7 0 0 0 5 12c0 .48.05.94.14 1.4L3.04 15.03l2 3.46 2.49-1a7 7 0 0 0 2.42 1.4l.39 3.11h3.32l.39-3.11a7 7 0 0 0 2.42-1.4l2.49 1 2-3.46-2.1-1.63c.09-.46.14-.92.14-1.4Z" /></>),
 };
 
 const NAV: NavItem[] = [
-  { href: "/admin", label: "Overview", group: "Command", keywords: "analytics pages domains links themes engine controls users scans", icon: I.grid },
-  { href: "/admin/users", label: "Users & Pro", group: "Command", keywords: "grant revoke promote account id directory", icon: I.users },
-  { href: "/admin/portal", label: "Portal review", group: "Review", keywords: "creator verification videos approve reject", icon: I.shield },
-  { href: "/admin/forum", label: "Forum", group: "Review", keywords: "posts comments moderation delete", icon: I.chat },
-  { href: "/admin/content", label: "Content", group: "Build", keywords: "media clips examples animations copy upload", icon: I.layers },
-  { href: "/admin/funnel", label: "Funnel media", group: "Build", keywords: "onboarding videos quotes slots", icon: I.film },
-  { href: "/admin/coupons", label: "Coupons", group: "Build", keywords: "discount codes expiry", icon: I.ticket },
-  { href: "/admin/android", label: "Android preview", group: "System", keywords: "phone apk preview", icon: I.phone },
-  { href: "/admin/settings", label: "App settings", group: "System", keywords: "maintenance announcement switches trial copy", icon: I.gear },
+  { href: "/admin", label: "Overview", group: "Command", keywords: "analytics pages domains links themes engine controls users scans", icon: I.grid, perms: ["overview.", "themes.", "settings.", "content.", "users."] },
+  { href: "/admin/users", label: "Users & Pro", group: "Command", keywords: "grant revoke promote account id directory", icon: I.users, perms: ["users."] },
+  { href: "/admin/portal", label: "Portal review", group: "Review", keywords: "creator verification videos approve reject", icon: I.shield, perms: ["approvals."] },
+  { href: "/admin/forum", label: "Forum", group: "Review", keywords: "posts comments moderation delete", icon: I.chat, perms: ["posts."] },
+  { href: "/admin/content", label: "App media", group: "Build", keywords: "media upload welcome hero funnel clips examples research", icon: I.layers, perms: ["content."] },
+  { href: "/admin/blog", label: "Blog composer", group: "Build", keywords: "posts articles write publish schedule seo draft", icon: I.pen, perms: ["blogs."] },
+  { href: "/admin/coupons", label: "Coupons", group: "Build", keywords: "discount codes expiry", icon: I.ticket, perms: ["settings."] },
+  { href: "/admin/android", label: "Android preview", group: "System", keywords: "phone apk preview", icon: I.phone, perms: ["android."] },
+  { href: "/admin/team", label: "Team access", group: "System", keywords: "mods moderators invite permissions login path sessions audit revoke", icon: I.key, perms: ["team."] },
+  { href: "/admin/settings", label: "App settings", group: "System", keywords: "maintenance announcement switches trial copy", icon: I.gear, perms: ["settings."] },
 ];
 
 const BOTTOM = ["/admin", "/admin/users", "/admin/portal", "/admin/content", "/admin/settings"];
@@ -106,7 +117,32 @@ interface DialogState {
   resolve: (value: boolean | string | null) => void;
 }
 
-export default function AdminShell({ token, children }: { token: string; children: ReactNode }) {
+export default function AdminShell({
+  token,
+  actor: actorProp,
+  children,
+}: {
+  token: string;
+  actor?: AdminActor;
+  children: ReactNode;
+}) {
+  const actorFromGate = useContext(AdminActorContext);
+  const actor: AdminActor = actorProp ??
+    actorFromGate ?? {
+      kind: token === "mod-session" ? "mod" : "owner",
+      id: "",
+      name: token === "mod-session" ? "Moderator" : "Owner",
+      email: "",
+      permissions: token === "mod-session" ? [] : ["*"],
+    };
+  const permissions = actor.permissions;
+  const has = useCallback(
+    (permission: string) =>
+      actor.kind === "owner" ||
+      permissions.includes("*") ||
+      permissions.includes(permission),
+    [actor.kind, permissions]
+  );
   const pathname = usePathname();
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -167,23 +203,52 @@ export default function AdminShell({ token, children }: { token: string; childre
     }), []);
 
   const ctx = useMemo<AdminContextValue>(
-    () => ({ token, toast, confirm, promptText }),
-    [token, toast, confirm, promptText]
+    () => ({ token, actor, permissions, has, toast, confirm, promptText }),
+    [token, actor, permissions, has, toast, confirm, promptText]
   );
 
   const q = query.trim().toLowerCase();
+  const allowedNav =
+    actor.kind === "owner" || permissions.includes("*")
+      ? NAV
+      : NAV.filter((n) =>
+          n.perms.some((prefix) =>
+            permissions.some((p) => p.startsWith(prefix))
+          )
+        );
   const visibleNav = q
-    ? NAV.filter((n) => `${n.label} ${n.group} ${n.keywords}`.toLowerCase().includes(q))
-    : NAV;
+    ? allowedNav.filter((n) => `${n.label} ${n.group} ${n.keywords}`.toLowerCase().includes(q))
+    : allowedNav;
+  const bottomNav = (() => {
+    const quick = allowedNav.filter((n) => BOTTOM.includes(n.href));
+    return quick.length > 0 ? quick : allowedNav.slice(0, 5);
+  })();
   const groups = [...new Set(visibleNav.map((n) => n.group))];
   const isActive = (href: string) =>
     href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`);
-  const current = NAV.find((n) => isActive(n.href));
+  const current = allowedNav.find((n) => isActive(n.href));
 
   const signOut = async () => {
-    const ok = await confirm({ title: "Sign out?", body: "You will need the owner sign-in to come back.", confirmLabel: "Sign out" });
+    const ok = await confirm({
+      title: "Sign out?",
+      body:
+        actor.kind === "mod"
+          ? "You will need your team login path to come back."
+          : "You will need the owner sign-in to come back.",
+      confirmLabel: "Sign out",
+    });
     if (!ok) return;
-    await getSupabase()?.auth.signOut();
+    if (actor.kind === "mod") {
+      // Best effort: end the mod session cookie server-side.
+      await fetch("/api/admin/session", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "logout" }),
+      }).catch(() => null);
+    } else {
+      await getSupabase()?.auth.signOut();
+    }
     window.location.href = "/";
   };
 
@@ -229,10 +294,18 @@ export default function AdminShell({ token, children }: { token: string; childre
   const ownerBlock = (
     <div className="border-t border-white/10 px-5 py-4">
       <div className="flex items-center gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#5EEAD4]/15 font-display text-sm font-extrabold text-[#5EEAD4]">Z</span>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#5EEAD4]/15 font-display text-sm font-extrabold text-[#5EEAD4]">
+          {(actor.name || actor.email || "M").trim().charAt(0).toUpperCase()}
+        </span>
         <span className="min-w-0 flex-1 leading-tight">
-          <span className="block truncate text-sm font-semibold text-bone">Owner</span>
-          <span className="block text-xs text-zinc-500">Full access</span>
+          <span className="block truncate text-sm font-semibold text-bone">
+            {actor.name || (actor.kind === "owner" ? "Owner" : "Moderator")}
+          </span>
+          <span className="block truncate text-xs text-zinc-500">
+            {actor.kind === "owner"
+              ? "Owner · Full access"
+              : actor.email || "Moderator"}
+          </span>
         </span>
         <button type="button" onClick={() => void signOut()} className="rounded-full border border-white/10 px-3 py-1.5 text-xs font-bold text-zinc-400 transition hover:border-[#5EEAD4]/50 hover:text-[#5EEAD4]">
           Sign out
@@ -299,21 +372,34 @@ export default function AdminShell({ token, children }: { token: string; childre
             </button>
           </header>
 
-          <main key={pathname} className="admin-page-in mx-auto w-full max-w-6xl px-4 pb-28 pt-6 sm:px-8 lg:pb-16 lg:pt-8">
+          <main
+            key={pathname}
+            className={`admin-page-in mx-auto w-full px-4 pb-28 pt-6 sm:px-8 lg:pb-16 lg:pt-8 ${
+              pathname === "/admin/blog" || pathname === "/admin/team"
+                ? "max-w-[1440px]"
+                : "max-w-6xl"
+            }`}
+          >
             {children}
           </main>
         </div>
 
         {/* Phone bottom nav */}
-        <nav aria-label="Admin quick" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-white/10 bg-[#0d0d10]/97 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-          {NAV.filter((n) => BOTTOM.includes(n.href)).map((item) => (
+        <nav
+          aria-label="Admin quick"
+          className="fixed inset-x-0 bottom-0 z-40 grid border-t border-white/10 bg-[#0d0d10]/97 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+          style={{
+            gridTemplateColumns: `repeat(${Math.max(1, bottomNav.length)}, minmax(0, 1fr))`,
+          }}
+        >
+          {bottomNav.map((item) => (
             <Link
               key={item.href}
               href={item.href}
               className={`flex flex-col items-center gap-1 px-1 py-2.5 text-[11px] font-bold transition ${isActive(item.href) ? "text-[#5EEAD4]" : "text-zinc-500"}`}
             >
               <NavIcon>{item.icon}</NavIcon>
-              {item.label.replace(" & Pro", "").replace(" review", "").replace("App ", "")}
+              {item.label.replace(" & Pro", "").replace(" review", "").replace("App ", "").replace(" composer", "").replace(" access", "")}
             </Link>
           ))}
         </nav>

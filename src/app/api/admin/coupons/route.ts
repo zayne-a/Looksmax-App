@@ -57,7 +57,7 @@ async function listCoupons(admin: {
 
 /** GET — every coupon, newest first. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "settings.view");
   if (!auth) return forbidden();
   const coupons = await listCoupons(auth.admin);
   if (!coupons) {
@@ -71,7 +71,7 @@ export async function GET(req: Request) {
 
 /** POST { code, percent_off } — create a code (active immediately). */
 export async function POST(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "settings.edit");
   if (!auth) return forbidden();
   let body: { code?: unknown; percent_off?: unknown };
   try {
@@ -113,7 +113,7 @@ export async function POST(req: Request) {
 
 /** PATCH { code, active?, percent_off? } — toggle or re-price. */
 export async function PATCH(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "settings.edit");
   if (!auth) return forbidden();
   let body: { code?: unknown; active?: unknown; percent_off?: unknown };
   try {
@@ -156,7 +156,7 @@ export async function PATCH(req: Request) {
 
 /** DELETE { code } — remove a code entirely. */
 export async function DELETE(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "settings.edit");
   if (!auth) return forbidden();
   let body: { code?: unknown };
   try {

@@ -15,9 +15,7 @@ import { getSupabase } from "./supabase";
 export type ContentType =
   | "video"
   | "image"
-  | "quote"
   | "research"
-  | "animation"
   | "link";
 
 export interface ContentItem {
@@ -48,8 +46,8 @@ export const CONTENT_COLLECTIONS: ContentCollectionDef[] = [
   {
     id: "funnel",
     label: "Funnel — /start persuasion slots",
-    hint: "Persuasion slots for the /start funnel: Chad's Reality and Average Reality background media, plus the three testimonial quotes.",
-    types: ["video", "image", "quote"],
+    hint: "Working persuasion media for the app: Chad, Average, Dating, Halo Effect and PSL Scale.",
+    types: ["video", "image"],
   },
   {
     id: "omegle-clips",
@@ -76,12 +74,6 @@ export const CONTENT_COLLECTIONS: ContentCollectionDef[] = [
     types: ["research"],
   },
   {
-    id: "animations",
-    label: "Animations — loops/Lottie/GIF assets",
-    hint: "Loops, Lottie JSON and GIF assets used across web and the native app.",
-    types: ["animation", "video", "image"],
-  },
-  {
     id: "interfaces",
     label: "Interfaces — app first screens",
     hint: "Photo/video media for the app's opening screens: the welcome screen and the onboarding hero card. One fixed slot per screen.",
@@ -96,9 +88,7 @@ export const CONTENT_COLLECTION_IDS: string[] = CONTENT_COLLECTIONS.map(
 export const CONTENT_TYPES: ContentType[] = [
   "video",
   "image",
-  "quote",
   "research",
-  "animation",
   "link",
 ];
 
@@ -106,11 +96,9 @@ export const CONTENT_TYPES: ContentType[] = [
 export const FUNNEL_CONTENT_SLOTS = [
   "chad-reality",
   "average-reality",
-  "scan-front",
-  "scan-side",
-  "quote-1",
-  "quote-2",
-  "quote-3",
+  "dating-reality",
+  "halo-effect",
+  "psl-scale",
 ];
 
 interface ContentRow {

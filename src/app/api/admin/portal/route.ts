@@ -55,7 +55,7 @@ async function loadRefs(admin: AdminClient): Promise<JoinedRefs> {
 /** GET — pending queues + recently decided, with creator/account
  *  context joined in and signed URLs for uploaded recordings. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "approvals.view");
   if (!auth) return forbidden();
   const { admin } = auth;
   const refs = await loadRefs(admin);
@@ -117,7 +117,7 @@ const str = (v: unknown): string =>
 
 /** POST — one review action. */
 export async function POST(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "approvals.decide");
   if (!auth) return forbidden();
   const { admin } = auth;
 

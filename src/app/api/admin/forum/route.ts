@@ -18,7 +18,7 @@ function forbidden() {
 
 /** GET — newest 50 posts + newest 50 comments, handles included. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "posts.view");
   if (!auth) return forbidden();
   const { admin } = auth;
 
@@ -54,7 +54,7 @@ interface DeleteBody {
 
 /** DELETE { kind: "post" | "comment", id } — remove one row. */
 export async function DELETE(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "posts.delete");
   if (!auth) return forbidden();
   const { admin } = auth;
 

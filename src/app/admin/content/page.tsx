@@ -23,7 +23,7 @@ import { AdminSkeleton } from "@/components/admin/ui";
  * /admin/content — the unified content console (2026-10-22). The
  * owner manages EVERY DB-driven surface from here: the funnel slots,
  * Omegle clips, replays, creator examples, research cards and
- * animations. Web and the native app render the same rows.
+ * Web and the native app render the same rows.
  *
  * Everything talks to /api/admin/content with the session's Bearer
  * token; the server re-checks is_admin on every call, so this page's
@@ -42,29 +42,28 @@ type CollectionId =
   | "replays"
   | "creator-examples"
   | "research"
-  | "animations"
   | "interfaces";
 
 const COLLECTIONS: { id: CollectionId; label: string; hint: string }[] = [
   {
-    id: "funnel",
-    label: "Funnel",
-    hint: "The five fixed slots inside the /start persuasion funnel.",
+    id: "interfaces",
+    label: "App screens",
+    hint: "Main media uploader for the app: welcome screen and onboarding hero.",
   },
-    {
-      id: "interfaces",
-      label: "Interfaces",
-      hint: "Photo/video media for the app's first screens: welcome + hero.",
-    },
+  {
+    id: "funnel",
+    label: "Persuasion media",
+    hint: "The five working media slots inside the app persuasion flow.",
+  },
   {
     id: "omegle-clips",
-    label: "Omegle clips",
-    hint: "Short clips for the Chad's Reality step in /start.",
+    label: "Reaction clips",
+    hint: "Short clips for the Chad's Reality step in the app.",
   },
   {
-    id: "replays",
-    label: "Replays",
-    hint: "Top-performing replays, shown on /creator/video-examples.",
+    id: "research",
+    label: "Research",
+    hint: "Study cards for the app proof step. Only real studies. Always name the source.",
   },
   {
     id: "creator-examples",
@@ -72,23 +71,16 @@ const COLLECTIONS: { id: CollectionId; label: string; hint: string }[] = [
     hint: "Example videos for /creator/video-examples.",
   },
   {
-    id: "research",
-    label: "Research",
-    hint: "Study cards for the research step in /start. Only real studies — always name the source.",
-  },
-  {
-    id: "animations",
-    label: "Animations",
-    hint: "Animation assets other surfaces can pick up.",
+    id: "replays",
+    label: "Replays",
+    hint: "Top-performing replays, shown on /creator/video-examples.",
   },
 ];
 
 const CONTENT_TYPES: ContentItem["type"][] = [
   "video",
   "image",
-  "quote",
   "research",
-  "animation",
   "link",
 ];
 
@@ -140,12 +132,7 @@ function blankItem(collection: string, sort: number): AdminItem {
     id: null,
     collection,
     slot: null,
-    type:
-      collection === "research"
-        ? "research"
-        : collection === "animations"
-          ? "animation"
-          : "video",
+    type: collection === "research" ? "research" : "video",
     title: "",
     caption: "",
     sourceName: "",
@@ -353,7 +340,7 @@ function useLocalPreview() {
 
 export default function AdminContentPage() {
   const token = useAdminToken();
-  const [collection, setCollection] = useState<CollectionId>("funnel");
+  const [collection, setCollection] = useState<CollectionId>("interfaces");
   const [items, setItems] = useState<AdminItem[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
@@ -411,12 +398,11 @@ export default function AdminContentPage() {
         <>
       <Eyebrow>Content system · admin</Eyebrow>
       <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-bone sm:text-4xl">
-        All content
+        App media
       </h1>
       <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-        One console for everything the site and the app render — funnel
-        media, clips, replays, creator examples, research and animations.
-        Add or edit a row, hit Save, and every surface picks it up.
+        Upload the media the app actually uses. Save once and the live
+        app picks it up.
       </p>
           {/* Collection switcher */}
           <div className="mt-10 flex flex-wrap gap-2">
@@ -491,7 +477,7 @@ export default function AdminContentPage() {
 const FUNNEL_SLOT_DEFS: {
   slot: string;
   label: string;
-  kind: "video" | "quote";
+  kind: "video";
   hint: string;
 }[] = [
   {
@@ -523,24 +509,6 @@ const FUNNEL_SLOT_DEFS: {
     label: "PSL Scale — graphic",
     kind: "video",
     hint: "Replaces the bundled ladder on the PSL Scale persuasion step in the app. Image or video — nothing set → the bundled ladder shows.",
-  },
-  {
-    slot: "quote-1",
-    label: "Testimonial quote 1",
-    kind: "quote",
-    hint: "Title = the quote text. Caption = the author line (name, handle, result).",
-  },
-  {
-    slot: "quote-2",
-    label: "Testimonial quote 2",
-    kind: "quote",
-    hint: "Title = the quote text. Caption = the author line (name, handle, result).",
-  },
-  {
-    slot: "quote-3",
-    label: "Testimonial quote 3",
-    kind: "quote",
-    hint: "Title = the quote text. Caption = the author line (name, handle, result).",
   },
 ];
 
@@ -576,7 +544,7 @@ function FunnelSlots({
 const INTERFACE_SLOT_DEFS: {
   slot: string;
   label: string;
-  kind: "video" | "quote";
+  kind: "video";
   hint: string;
 }[] = [
   {
@@ -708,7 +676,6 @@ function FunnelSlotEditor({
     active: boolean;
   }) => React.ReactNode;
 }) {
-  const isQuote = def.kind === "quote";
   const [title, setTitle] = useState(item?.title ?? "");
   const [caption, setCaption] = useState(item?.caption ?? "");
   const [mediaUrl, setMediaUrl] = useState(item?.mediaUrl ?? "");
@@ -740,12 +707,12 @@ function FunnelSlotEditor({
         id: item?.id ?? null,
         collection,
         slot: def.slot,
-        type: isQuote ? "quote" : "video",
+        type: "video",
         title,
         caption,
         sourceName: "",
-        mediaUrl: isQuote ? "" : mediaUrl,
-        posterUrl: isQuote ? "" : posterUrl,
+        mediaUrl,
+        posterUrl,
         linkUrl: "",
         sort: item?.sort ?? sortFallback,
         active,
@@ -776,8 +743,7 @@ function FunnelSlotEditor({
       </div>
       <p className="mt-1.5 text-xs leading-relaxed text-muted">{def.hint}</p>
 
-      {!isQuote && (
-        <div className="mt-4 space-y-4">
+      <div className="mt-4 space-y-4">
           <UploadField
             token={token}
             collection={collection}
@@ -819,38 +785,29 @@ function FunnelSlotEditor({
             />
           </label>
         </div>
-      )}
 
       <div className="mt-4 space-y-3">
         <label className="block">
-          <span className={labelCls}>{isQuote ? "Quote text" : "Headline"}</span>
+          <span className={labelCls}>Headline</span>
           <textarea
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            rows={isQuote ? 3 : 1}
+            rows={1}
             maxLength={500}
             className="input-premium w-full resize-y"
-            placeholder={
-              isQuote
-                ? "The exact words of the testimonial…"
-                : "Headline shown over the video"
-            }
+placeholder="Headline shown over the media"
           />
         </label>
         <label className="block">
           <span className={labelCls}>
-            {isQuote ? "Author line" : "Supporting line (optional)"}
+Supporting line (optional)
           </span>
           <input
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
             maxLength={1000}
             className="input-premium w-full"
-            placeholder={
-              isQuote
-                ? "Name, @handle — e.g. “+2 PSL in 4 months”"
-                : "One short line under the headline"
-            }
+placeholder="One short line under the headline"
           />
         </label>
       </div>
@@ -890,7 +847,7 @@ function FunnelSlotEditor({
             item={{
               collection,
               slot: def.slot,
-              type: isQuote ? "quote" : "video",
+              type: "video",
               title,
               caption,
               sourceName: "",

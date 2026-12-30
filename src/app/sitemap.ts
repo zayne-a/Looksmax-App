@@ -3,8 +3,12 @@ import { LEARN } from "@/lib/learn";
 import { GUIDES } from "@/lib/guides";
 import { VAULT_GLOSSARY, VAULT_ALL_GUIDES } from "@/lib/vault";
 import { SITE_URL as BASE } from "@/lib/site-url";
-import { BLOG_POSTS } from "@/lib/blog";
-export default function sitemap(): MetadataRoute.Sitemap {
+import { connection } from "next/server";
+import { publicBlogPosts } from "@/lib/blog-store";
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+ await connection();
+ const BLOG_POSTS = await publicBlogPosts();
  const core=["","/how-the-scan-works","/learn","/vault","/guides","/calculators","/creator","/blog","/faq","/about","/contact","/privacy","/terms","/cookies"];
  return [
   ...core.map(p=>({url:`${BASE}${p}`,lastModified:"2026-12-26",changeFrequency:"weekly" as const,priority:p===""?1:0.8})),

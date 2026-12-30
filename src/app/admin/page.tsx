@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAdmin, useAdminToken } from "@/components/admin/AdminShell";
 import { AdminSkeleton } from "@/components/admin/ui";
+import BrandLoading from "@/components/BrandLoading";
 import { SITE_URL } from "@/lib/site-url";
 
 /**
@@ -103,7 +104,7 @@ const SECTIONS = [
   ["/admin/forum", "Forum", "Posts, comments, moderation"],
   ["/admin/settings", "App settings", "Maintenance, announcement, switches"],
   ["/admin/coupons", "Coupons", "Discount codes"],
-  ["/admin/funnel", "Funnel media", "Classic funnel slots"],
+  ["/admin/content", "App media", "Welcome, hero and working app media"],
   ["/admin/android", "Android preview", "Phone preview tooling"],
 ] as const;
 
@@ -142,7 +143,7 @@ function Pill({ children, color = C.mint }: { children: React.ReactNode; color?:
 }
 
 function ControlCentre({ token }: { token: string }) {
-  const { toast } = useAdmin();
+  const { toast, has, actor } = useAdmin();
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<Control | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -215,11 +216,15 @@ function ControlCentre({ token }: { token: string }) {
     } finally { setBusy(null); }
   };
 
-  const tabs: [Tab, string][] = [
-    ["overview", "Overview"], ["analytics", "Analytics"], ["users", "Users"],
-    ["pages", "Pages"], ["domains", "Domains"], ["links", "Links"],
-    ["architecture", "Architecture"], ["themes", "Themes"], ["controls", "Controls"],
+  const allTabs: [Tab, string, string][] = [
+    ["overview", "Overview", "overview.view"], ["analytics", "Analytics", "overview.view"],
+    ["users", "Users", "users.view"], ["pages", "Pages", "content.view"],
+    ["domains", "Domains", "overview.view"], ["links", "Links", "content.view"],
+    ["architecture", "Architecture", "overview.view"], ["themes", "Themes", "themes.view"],
+    ["controls", "Controls", "settings.view"],
   ];
+  const tabs = allTabs.filter(([, , permission]) => actor.kind === "owner" || has(permission));
+  const activeTab = tabs.some(([id]) => id === tab) ? tab : tabs[0]?.[0] ?? "overview";
   const counts = data?.counts ?? {};
   const engineTotal = useMemo(
     () => Object.values(data?.engineMix ?? {}).reduce((a, b) => a + b, 0),
@@ -232,7 +237,7 @@ function ControlCentre({ token }: { token: string }) {
   return (
     <div style={{ color: C.text }}>
       <div>
-        {!data && !error ? <AdminSkeleton rows={6} /> : null}
+        {!data && !error ? <><BrandLoading label="Loading MewMax admin…" compact /><div style={{marginTop:24}}><AdminSkeleton rows={6} /></div></> : null}
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "end" }}>
           <div>
             <h1 style={{ fontSize: 40, margin: "8px 0 4px", letterSpacing: -0.5 }}>Growth command</h1>
@@ -252,9 +257,9 @@ function ControlCentre({ token }: { token: string }) {
           {tabs.map(([id, title]) => (
             <button key={id} onClick={() => setTab(id)}
               style={{ borderRadius: 999, padding: "9px 16px", cursor: "pointer", fontWeight: 800,
-                border: `1px solid ${tab === id ? C.mint : C.border}`,
-                background: tab === id ? C.mint : C.panel,
-                color: tab === id ? "#04110e" : C.text }}>
+                border: `1px solid ${activeTab === id ? C.mint : C.border}`,
+                background: activeTab === id ? C.mint : C.panel,
+                color: activeTab === id ? "#04110e" : C.text }}>
               {title}
             </button>
           ))}
@@ -262,9 +267,9 @@ function ControlCentre({ token }: { token: string }) {
 
         {error ? <div style={{ ...panel, borderColor: C.rose, color: C.rose }}>{error}</div> : null}
         {notice ? <div style={{ ...panel, borderColor: C.mint, marginBottom: 14 }}>{notice}</div> : null}
-        {!data && !error ? <div style={panel}>Loading live control data…</div> : null}
+        
 
-        {data && tab === "overview" && (
+        {data && activeTab === "overview" && (
           <>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 12 }}>
               <Stat title="Total users" value={fmt(counts.totalUsers)} color={C.mint} note={`+${fmt(counts.signups7d)} in 7 days`} />
@@ -313,7 +318,7 @@ function ControlCentre({ token }: { token: string }) {
           </>
         )}
 
-        {data && tab === "analytics" && (
+        {data && activeTab === "analytics" && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(310px,1fr))", gap: 12 }}>
             <div style={panel}><b>Signups · 30 days</b><Bars data={data.series.signups} color={C.mint} /></div>
             <div style={panel}><b>Scans · 30 days</b><Bars data={data.series.scans} color={C.blue} /></div>
@@ -374,7 +379,7 @@ function ControlCentre({ token }: { token: string }) {
           </div>
         )}
 
-        {data && tab === "users" && (
+        {data && activeTab === "users" && (
           <div style={panel}>
             <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
               <b>Newest users</b>
@@ -402,7 +407,7 @@ function ControlCentre({ token }: { token: string }) {
           </div>
         )}
 
-        {data && tab === "pages" && (
+        {data && activeTab === "pages" && (
           <>
           <div style={{ ...panel, marginBottom: 12 }}>
             <b style={{ color: C.violet }}>Create custom page</b>
@@ -487,7 +492,7 @@ function ControlCentre({ token }: { token: string }) {
           </>
         )}
 
-        {data && tab === "domains" && (
+        {data && activeTab === "domains" && (
           <>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 12 }}>
               {data.domains.map((d) => (
@@ -597,7 +602,7 @@ function ControlCentre({ token }: { token: string }) {
           </>
         )}
 
-        {data && tab === "links" && (
+        {data && activeTab === "links" && (
           <>
           <div style={{ ...panel, marginBottom: 12 }}>
             <b style={{ color: C.gold }}>Short links</b>
@@ -679,7 +684,7 @@ function ControlCentre({ token }: { token: string }) {
           </>
         )}
 
-        {data && tab === "architecture" && (
+        {data && activeTab === "architecture" && (
           <>
             <div style={panel}>
               <b>Live architecture</b>
@@ -718,7 +723,7 @@ function ControlCentre({ token }: { token: string }) {
           </>
         )}
 
-        {data && tab === "themes" && (() => {
+        {data && activeTab === "themes" && (() => {
           const livePreset = data.theme.presets.find((t) => t.id === data.theme.active.preset);
           const liveMode = data.theme.active.primary === "light" ? "light" : "dark";
           const previous = data.theme.presets.find(
@@ -825,7 +830,7 @@ function ControlCentre({ token }: { token: string }) {
           );
         })()}
 
-        {data && tab === "controls" && (
+        {data && activeTab === "controls" && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))", gap: 12 }}>
             <div style={panel}>
               <b>Scoring engine switch</b>

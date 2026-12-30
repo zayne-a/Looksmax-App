@@ -11,7 +11,7 @@ import { getSupabase } from "./supabase";
  * upstream — the funnel falls back to its static design for that step.
  */
 
-export type FunnelMediaKind = "video" | "image" | "quote";
+export type FunnelMediaKind = "video" | "image";
 
 export interface FunnelMedia {
   id: string;
@@ -49,41 +49,6 @@ export const FUNNEL_SLOTS: FunnelSlotDef[] = [
     hint: "Plays full-bleed behind the “Average Reality” persuasion step. Vertical MP4 works best.",
     defaultHeadline: "Average Reality",
   },
-  {
-    slot: "scan-front",
-    kind: "video",
-    label: "Face Scan — FRONT guide media",
-    hint: "Plays (looping, muted) inside the app's framed FRONT card on the scan guide. Nothing set → the built-in outline shows.",
-    defaultHeadline: "Front",
-  },
-  {
-    slot: "scan-side",
-    kind: "video",
-    label: "Face Scan — SIDE guide media",
-    hint: "Plays (looping, muted) inside the app's framed SIDE card on the scan guide. Nothing set → the built-in outline shows.",
-    defaultHeadline: "Side",
-  },
-  {
-    slot: "quote-1",
-    kind: "quote",
-    label: "Testimonial quote 1",
-    hint: "Headline = the quote text. Body = the author line (name, handle, result).",
-    defaultHeadline: "",
-  },
-  {
-    slot: "quote-2",
-    kind: "quote",
-    label: "Testimonial quote 2",
-    hint: "Headline = the quote text. Body = the author line (name, handle, result).",
-    defaultHeadline: "",
-  },
-  {
-    slot: "quote-3",
-    kind: "quote",
-    label: "Testimonial quote 3",
-    hint: "Headline = the quote text. Body = the author line (name, handle, result).",
-    defaultHeadline: "",
-  },
 ];
 
 export const FUNNEL_SLOT_IDS = FUNNEL_SLOTS.map((s) => s.slot);
@@ -113,7 +78,6 @@ export function funnelMediaForSlot(
 ): FunnelMedia | null {
   const row = rows.find((r) => r.slot === slot);
   if (!row || !row.active) return null;
-  if (row.kind !== "quote" && !row.url) return null;
-  if (row.kind === "quote" && !row.headline) return null;
+  if (!row.url) return null;
   return row;
 }

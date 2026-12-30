@@ -16,7 +16,7 @@ function forbidden() {
 
 /** GET — every funnel_media row, including inactive ones. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "content.view");
   if (!auth) return forbidden();
   const { data, error } = await auth.admin
     .from("funnel_media")
@@ -46,7 +46,7 @@ const str = (v: unknown, max: number): string | null =>
 
 /** POST — upsert one slot by `slot`. */
 export async function POST(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "content.edit");
   if (!auth) return forbidden();
 
   let body: UpsertBody;
@@ -64,7 +64,7 @@ export async function POST(req: Request) {
     );
   }
   const kind =
-    body.kind === "video" || body.kind === "image" || body.kind === "quote"
+    body.kind === "video" || body.kind === "image"
       ? body.kind
       : "video";
 

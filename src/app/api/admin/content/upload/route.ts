@@ -54,7 +54,7 @@ function inferKind(fileName: string, mime: string): UploadKind | null {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "content.edit");
   if (!auth) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

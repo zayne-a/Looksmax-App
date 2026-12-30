@@ -1,5 +1,6 @@
 // RSS 2.0 feed for the blog, generated from the same post data.
-import { BLOG_POSTS } from "@/lib/blog";
+import { connection } from "next/server";
+import { publicBlogPosts } from "@/lib/blog-store";
 import { SITE_URL } from "@/lib/site-url";
 
 const esc = (s: string) =>
@@ -9,8 +10,11 @@ const esc = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
-export function GET() {
-  const items = BLOG_POSTS.map((p) => {
+
+export async function GET() {
+  await connection();
+  const posts = await publicBlogPosts();
+  const items = posts.map((p) => {
     const url = `${SITE_URL}/blog/${p.slug}`;
     return `    <item>
       <title>${esc(p.title)}</title>

@@ -93,9 +93,14 @@ export async function GET(
 
   // Verify through the shared admin gate (JWT → profile is_admin).
   const probe = new Request(req.url, {
-    headers: { authorization: `Bearer ${tok}` },
+    headers: {
+      authorization: `Bearer ${tok}`,
+      host: req.headers.get("host") ?? "",
+      "x-forwarded-host": req.headers.get("x-forwarded-host") ?? "",
+      cookie: req.headers.get("cookie") ?? "",
+    },
   });
-  const auth = await requireAdmin(probe);
+  const auth = await requireAdmin(probe, "android.view");
   if (!auth) return notFound();
 
   const setPreviewCookie = (res: NextResponse) => {

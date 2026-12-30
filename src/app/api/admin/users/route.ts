@@ -37,7 +37,7 @@ const UUID_RE =
  *  newest 50. A full Account ID matches that exact profile, which
  *  is how guest accounts (no email) are found. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "users.view");
   if (!auth) return forbidden();
   const { admin } = auth;
 
@@ -100,7 +100,7 @@ interface AdminBody {
  *  own admin; the last remaining admin cannot be removed. Only the
  *  is_admin flag changes here — premium is managed via /api/admin/pro. */
 export async function POST(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "users.manage");
   if (!auth) return forbidden();
   const { admin } = auth;
 

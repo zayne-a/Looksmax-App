@@ -33,7 +33,7 @@ function forbidden() {
 
 /** GET — resolved settings + per-key row metadata (updated_at/by). */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "settings.view");
   if (!auth) return forbidden();
 
   const settings = await getAppSettings();
@@ -58,7 +58,7 @@ interface SettingBody {
 
 /** POST { key, value } — validate + upsert one setting. */
 export async function POST(req: Request) {
-  const auth = await requireAdmin(req);
+  const auth = await requireAdmin(req, "settings.edit");
   if (!auth) return forbidden();
 
   let body: SettingBody;
