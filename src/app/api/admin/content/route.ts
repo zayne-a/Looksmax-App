@@ -36,7 +36,7 @@ const str = (v: unknown, max: number): string | null =>
 /** GET — ALL rows (incl. inactive) for ?collection=<id>, or every
  *  collection when omitted. Ordered collection, sort, created_at. */
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req, "content.view");
+  const auth = await requireAdmin(req, ["content.view", "content.edit", "content.delete"]);
   if (!auth) return forbidden();
 
   const collection = new URL(req.url).searchParams
