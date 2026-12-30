@@ -32,6 +32,159 @@ export type BlogPost = {
 
 export const BLOG_POSTS: BlogPost[] = [
   {
+    slug: "mewmax-community-debloat-challenge",
+    title: "The MewMax Community: Challenges, the 7-Day Debloat Challenge and Climbing Together Honestly",
+    description:
+      "What the MewMax community actually is: challenges tracked from your own logs, the 7-day debloat challenge on Home, Forum, Knowledge and Products, and why there are no invented participant counts or ranks.",
+    category: "Community",
+    date: "2026-12-29",
+    readMins: 7,
+    hero: BLOG_IMAGES.mealToday,
+    heroAlt: "MewMax today screen showing calories left, protein, carbs, sodium, water and recently logged meals",
+    keywords: [
+      "looksmaxxing community",
+      "debloat challenge",
+      "7 day debloat challenge",
+      "jawline debloat",
+      "face puffiness challenge",
+      "MewMax community",
+    ],
+    blocks: [
+      {
+        type: "p",
+        text: "Most looksmaxxing journeys die quietly. Not in a dramatic quit, but in a slow drift: the routine slips for two days, the meals stop being logged, the rescan gets postponed, and a month later the score is a screenshot in your camera roll instead of a direction. The problem is rarely knowledge. Almost everyone already knows sleep, sodium, protein and consistency matter. The problem is doing it alone, with nobody watching and no finish line close enough to care about. That is the gap the MewMax community exists to close: challenges you run alongside other people, tracked from your own real logs, with no invented numbers pretending the room is fuller than it is.",
+      },
+      { type: "h2", text: "What the community actually is" },
+      {
+        type: "p",
+        text: "Community in MewMax is built around challenges first, conversation second. The current challenge sits on Home where you see it every day, next to your latest scan, your streak and your meals, because a challenge you have to go hunting for is a challenge you will forget. Alongside it, the Community area holds three things: Forum for discussion, Knowledge for learning material, and Products for the things people actually use. Free users can open the Community tab and see what is there, with Forum locked and Knowledge visible but locked, so the teaser is honest about what Pro opens instead of hiding the door entirely.",
+      },
+      {
+        type: "p",
+        text: "That structure is deliberate. A feed alone becomes entertainment within a week. A challenge alone becomes another private to-do list. Put together, the challenge gives the community a shared job with a deadline, and the community gives the challenge witnesses. You are not performing for an audience. You are climbing next to people doing the same unglamorous things: logging the meal, hitting the water, getting to bed on time.",
+      },
+      { type: "h2", text: "The 7-day debloat challenge" },
+      {
+        type: "p",
+        text: "The first challenge is the 7-day debloat challenge, and it starts with debloat for a reason: it is the fastest honest feedback loop in the whole app. Fat loss takes weeks to show in a photo. Skin takes longer. But the water your face is holding tomorrow morning is largely decided by tonight: how much sodium you ate, how much water you drank, how late and how salty dinner was, and how you slept. Seven days is long enough to see the pattern in your own face and short enough that nobody needs superhuman motivation to finish it.",
+      },
+      {
+        type: "p",
+        text: "Joining is real, not decorative. You tap to join on Home and the app tracks your day one to day seven from your own logs and check-ins. There is no separate challenge diary to maintain. The meals you scan, the sodium and water in your day, your routine ticks and your check-ins are the challenge record. If you log nothing, the challenge shows nothing, because the challenge is only ever reading the same real data the rest of MewMax reads.",
+      },
+      {
+        type: "image",
+        src: BLOG_IMAGES.mealScan,
+        alt: "MewMax meal scan result showing calories, macros and a debloat check for a plate of eggs avocado toast",
+        caption:
+          "Every scanned meal feeds the debloat check: sodium, protein, fibre and water read against tomorrow's face.",
+        phone: true,
+      },
+      { type: "h2", text: "What debloat is, and what it is not" },
+      {
+        type: "p",
+        text: "Debloating is about temporary water retention, not fat and not bone. A salty late dinner, low water through the day, alcohol, a short night of sleep and eating close to bed can all leave the face looking softer and puffier the next morning, with the jawline reading weaker than it really is. Run the opposite pattern for a week, steadier sodium, water spread through the day, dinner earlier and lighter on salt, sleep protected, and most people see their morning face get closer to their actual structure. The jaw that was hiding was often just water.",
+      },
+      {
+        type: "p",
+        text: "What debloat cannot do matters just as much. It does not change your bone structure, it does not remove facial fat, and it is not a medical treatment for swelling that has a medical cause. If puffiness is persistent, one-sided or painful, that is a question for a doctor, not a challenge. MewMax treats debloat as what it is: the fastest visible lever, and a daily habit loop that also happens to support the slower levers, because the same week that debloats you also teaches you your sodium, your protein and your sleep.",
+      },
+      { type: "h2", text: "How a challenge day runs" },
+      {
+        type: "steps",
+        items: [
+          [
+            "Start from your scan",
+            "Your latest face scan sets the baseline: PSL out of 8, Potential and the lever that matters most. The challenge is judged against your own starting point, never against somebody else's face.",
+          ],
+          [
+            "Log the day as it happens",
+            "Scan meals instead of reconstructing them at midnight. Sodium, protein, fibre and water build up in today's totals, and the debloat check reads them against tomorrow morning.",
+          ],
+          [
+            "Tick the routine, check in honestly",
+            "Your daily tasks and check-ins are the challenge record. A ticked task means done. An unticked one stays visible, because a challenge that quietly forgives everything teaches nothing.",
+          ],
+          [
+            "Rescan in the same light",
+            "At the end of the week, rescan front and side in plain, even light, the same conditions as your baseline. Same light, same angle, honest comparison. The guides and the how-the-scan-works page cover photo conditions in detail.",
+          ],
+        ],
+      },
+      { type: "h2", text: "Climbing together, honestly" },
+      {
+        type: "p",
+        text: "Here is where MewMax refuses the usual tricks. Participant counts and ranks are shown only where a real count or rank exists. Where the backend has no honest number yet, no number is shown at all. There are no seeded members, no fake leaderboards, no invented streaks and no scripted encouragement pretending to be people. A small real room beats a large fake one, every time, because the entire value of community is that the other climbers are real.",
+      },
+      {
+        type: "p",
+        text: "You also never have to post your face to take part. Challenges run on logs, check-ins and routine completion. Sharing progress is your choice, and your scan photos are used only to create your result. They are not sold and not used to train models. For a lot of people that privacy line is the difference between joining and watching from outside, so it is stated plainly rather than buried in a policy page.",
+      },
+      {
+        type: "image",
+        src: COACH_COVER,
+        alt: "Coach chat answering why the jaw is hiding, with jaw and skin levers",
+        caption:
+          "Coach reads the same logs the challenge tracks, so a salty, low-water day becomes tonight's fix, not next week's regret.",
+        phone: true,
+      },
+      { type: "h2", text: "Forum, Knowledge and Products" },
+      {
+        type: "list",
+        items: [
+          "Forum: discussion with other members, sorted so real conversation surfaces. Locked for free users, with the unlock stated plainly instead of a blurred fake feed.",
+          "Knowledge: learning material in one place, visible to free users so you can see what exists, with the content itself behind Pro.",
+          "Products: what members actually use, shown as community information. A product only carries a Recommended by Coach label when your own audit supports it, never because it is popular.",
+        ],
+      },
+      {
+        type: "p",
+        text: "The wider reading lives outside the app as well. The learn pages and the vault go deep on structure, skin, jaw and the vocabulary of the PSL scale, and the creator page explains how creators earn by bringing people into the climb. Community is where those ideas stop being reading and start being a week you actually finished.",
+      },
+      { type: "h2", text: "Why a shared deadline works" },
+      {
+        type: "p",
+        text: "A private intention has no cost for slipping. A challenge has a shape: day three of seven, other people on the same day, a rescan booked by the calendar rather than by your mood. That shape converts the vaguest goal in looksmaxxing, look better eventually, into the smallest useful unit: tonight's dinner, today's water, this week's sleep. Coach joins the same loop, reading your scan lever, your meals and your ticks, so the next move it names is usually the exact thing the challenge needs from you today.",
+      },
+      {
+        type: "p",
+        text: "And when the week ends, it ends with evidence. Either the morning photos sharpened or they did not, and either way your logs explain why. That is a better outcome than motivation. Motivation fades by Thursday. A logged week with a same-light rescan is proof you can repeat, and repeating it is the whole game: debloat this week, protein and training next, skin and leanness over the months, each one a climb with a finish line.",
+      },
+      {
+        type: "callout",
+        title: "The honest limit",
+        text: "Community cannot do the week for you, and MewMax will not fake the crowd to make it feel bigger. What it gives you is a real challenge, tracked from real logs, next to real people, with your face private unless you choose otherwise. That is general guidance for appearance and habits, not medical advice.",
+      },
+      { type: "h2", text: "Start with seven days" },
+      {
+        type: "p",
+        text: "Scan your face for the baseline. Join the debloat challenge on Home. Log what you eat, drink the water, protect the sleep, and rescan in the same light on day seven. One honest week, climbed together, tells you more about your jaw than a month of reading about it.",
+      },
+    ],
+    faq: [
+      [
+        "What is the MewMax community?",
+        "The community is where members run challenges together, starting with the 7-day debloat challenge on Home, alongside Forum, Knowledge and Products. Joining a challenge is real: tap to join and the app tracks your day one to seven from your own logs and check-ins.",
+      ],
+      [
+        "How does the 7-day debloat challenge work?",
+        "You join on Home, then log meals, water, routine ticks and check-ins for seven days. The debloat check reads sodium, protein, fibre and water against tomorrow's face, and you rescan in the same light at the end of the week to compare honestly.",
+      ],
+      [
+        "Are participant counts and ranks real?",
+        "MewMax does not invent social proof. Where a real count or rank exists, it is shown. Where the backend has no honest number yet, no number is shown at all. There are no seeded members or fake leaderboards.",
+      ],
+      [
+        "Do I have to post my face to take part?",
+        "No. Challenges run on your logs, check-ins and routine completion. Sharing progress is your choice, and your scan photos are used only to create your result. They are not sold and not used to train models.",
+      ],
+      [
+        "Is the community free?",
+        "Free users can open the Community tab and see what is there, with Forum locked and Knowledge visible but locked. Pro opens the full community alongside the full face analysis, meal tracking and the daily Coach plan.",
+      ],
+    ],
+  },
+  {
     slug: "how-ai-coach-works",
     title: "How the MewMax AI Coach Works",
     description:

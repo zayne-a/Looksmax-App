@@ -8,8 +8,9 @@ Never daily filler. Publish silently, report only failure.
 1. Pick the next unchecked topic below. Check `src/lib/blog.ts` first so
    nothing repeats.
 2. Write 1,200+ words in `src/lib/blog.ts` as a new `BLOG_POSTS` entry,
-   newest first. Real app images only, embedded as data URIs in
-   `src/lib/blog-images.ts` (push route is text-only). en-GB spelling.
+   newest first. Real app images only. Host new images on R2 media
+   (media.mewmax.xyz) and reference by URL; do NOT add new data URIs
+   (deployment storage hit 10GB on 25 Dec 2026). en-GB spelling.
 3. No invented users, ratings, accuracy, downloads or earnings. Portion
    and macro maths must reconcile. No medical claims. Prices only if
    verified current in the app.
@@ -25,7 +26,8 @@ Never daily filler. Publish silently, report only failure.
 
 - [x] 2026-12-25 Meal scan feature: how AI meal scanning works, macro and
   calorie tracker, debloat check (`how-ai-meal-scanning-works`)
-- [ ] Community: challenges, debloat challenge, climbing together honestly
+- [x] 2026-12-29 Community: challenges, debloat challenge, climbing
+  together honestly (`mewmax-community-debloat-challenge`)
 - [ ] AI coach: one coach brain, scan review, fresh daily routine,
   conversation changes the plan
 - [ ] Creator earning: how the creator programme works, templates,
@@ -56,3 +58,12 @@ at the end, FAQ at the close. Never copy CalAI text or images.
 - [ ] Water, electrolytes and debloat myths
 - [ ] Eating out while tracking: photo scan plus honest corrections
 - [ ] Intermittent fasting, macros and training performance
+
+## Deployment storage rule (25 Dec 2026)
+
+Vercel free team hit 100% of 10GB deployment storage. Cause: many
+deployments, each storing full build output. Rules: batch all file
+changes into ONE push per publish (never per-file pushes), no
+docs-only pushes to main, images on R2 media by URL not data URIs.
+Old deployments auto-delete; live site is unaffected. No Pro upgrade
+needed for this.
