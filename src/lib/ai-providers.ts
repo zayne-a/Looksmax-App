@@ -10,13 +10,18 @@
  *
  *   1. Groq          (GROQ_API_KEY)          — OpenAI-compatible, very fast
  *   2. NVIDIA NIM    (NVIDIA_API_KEY)        — OpenAI-compatible
- *   3. OpenRouter    (OPENROUTER_API_KEY)    — free-tier models only
- *   4. Cloudflare    (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID)
+ *   3. Cloudflare    (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID)
  *                      Workers AI, OpenAI-compatible endpoint (account
  *                      id configured + live-verified 2026-10-21).
  *
+ * OpenRouter is NOT in this chain any more (2026-12-30): paid
+ * OpenRouter routing lives in src/lib/openrouter.ts with separate
+ * capped keys per job, provider pinning and ZDR. The old shared
+ * OPENROUTER_API_KEY free-tier route was removed so Coach memory
+ * and plan context can never reach unreviewed free providers.
+ *
  * Every provider speaks the OpenAI chat-completions shape, so one
- * client covers all four. Keys are read from env ONLY and never logged
+ * client covers all three. Keys are read from env ONLY and never logged
  * (provider + model names are fine to log; key material never is).
  * The deterministic plan engine remains the final fallback after this
  * layer — this module returning null is never a user-facing error by
@@ -95,27 +100,6 @@ function buildProviders(): ProviderDef[] {
       ],
     });
   });
-
-  const openrouterKey = process.env.OPENROUTER_API_KEY?.trim();
-  if (openrouterKey) {
-    providers.push({
-      name: "openrouter",
-      baseUrl: "https://openrouter.ai/api/v1",
-      apiKey: openrouterKey,
-      // Free-tier models only (the key carries no credit balance;
-      // free models share a 50-requests/day account budget, so this
-      // provider is deliberately LAST of the general-purpose three).
-      models: [
-        // Verified live 2026-10-21: inkling answered; several other
-        // listed :free models 404/503 upstream — order is deliberate.
-        "thinkingmachines/inkling:free",
-        "thinkingmachines/inkling-small:free",
-        "google/gemma-4-31b-it:free",
-        "minimax/minimax-m3.1-flash:free",
-      ],
-      extraHeaders: { "X-Title": "Mewmax" },
-    });
-  }
 
   const cfToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
   const cfAccount = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
@@ -427,10 +411,17 @@ export async function openFallbackStream(
   const providers = buildProviders();
   for (const provider of providers) {
     for (const model of provider.models) {
+      const remaining = opts.deadline
+        ? opts.deadline - Date.now()
+        : opts.firstTokenTimeoutMs;
+      if (remaining < 500) return null;
       const attempt = startStreamAttempt(provider, model, opts);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), opts.firstTokenTimeoutMs);
+        timer = setTimeout(
+          () => resolve(null),
+          Math.min(opts.firstTokenTimeoutMs, remaining)
+        );
       });
       const first = await Promise.race([attempt.nextDelta(), timeout]);
       if (timer) clearTimeout(timer);

@@ -2,6 +2,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { fallbackConfigured, openFallbackStream } from "@/lib/ai-providers";
+import { aiRoutingForLane } from "@/lib/ai-routing";
+import {
+  openOpenRouterStream,
+  openRouterJobKey,
+  openRouterKillSwitch,
+} from "@/lib/openrouter";
 import { parseKeyPool } from "@/lib/gemini-hedge";
 import { COACH_VOICE, COACH_LAYER } from "@/lib/max-voice";
 import { coachReplyStyleInstruction, loadCoachProfileSummary } from "@/lib/coach-profile";
@@ -707,7 +713,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     .insert({ user_id: ent.userId, role: "user", content: message });
 
   const keys = getApiKeys();
-  if (keys.length === 0 && !fallbackConfigured()) {
+  const coachOpenRouterReady =
+    !openRouterKillSwitch() &&
+    Boolean(openRouterJobKey("coach") || openRouterJobKey("fallback"));
+  if (keys.length === 0 && !fallbackConfigured() && !coachOpenRouterReady) {
     return NextResponse.json(
       { error: "Coach is temporarily unavailable" },
       { status: 503 }
@@ -727,25 +736,51 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // produces a first token inside it, the honest busy answer below is
   // returned — fast — instead of the old 45s stack of serial timeouts.
   const deadline = Date.now() + OVERALL_BUDGET_MS;
+  // OpenRouter first: Qwen4 on the coach key, Luna on the
+  // fallback key, bounded to the first 9s of the budget.
+  // Temperature 0.55 cuts drift versus the old Gemini 0.7 while
+  // keeping Coach voice natural. Gemini ladder behind it keeps
+  // the rest of the same 25s first-token budget.
+  const routing = await aiRoutingForLane("coach");
+  const openRouterStream = await openOpenRouterStream({
+    job: "coach",
+    routing,
+    system,
+    messages: turns,
+    temperature: 0.55,
+    maxTokens: 4096,
+    timeoutMs: 55_000,
+    firstTokenTimeoutMs: 5_000,
+    deadline: Date.now() + 9_000,
+    signal: req.signal,
+  });
   const winner =
-    keys.length > 0 ? await selectAttempt(keys, system, turns, deadline) : null;
+    !openRouterStream && keys.length > 0
+      ? await selectAttempt(keys, system, turns, deadline)
+      : null;
 
   // Unified delta source for the response stream below: either the
   // winning Gemini attempt or a fallback-provider stream (Groq →
-  // NVIDIA → OpenRouter → Cloudflare) opened when the whole Gemini
+  // NVIDIA → Cloudflare) opened when OpenRouter and the Gemini
   // ladder produced nothing — the "never runs out" safety net added
   // 2026-10-21. Both expose the same firstText/nextDelta/cancel shape.
   let source: {
     firstText: string;
     nextDelta: () => Promise<string | null>;
     cancel: () => void;
-  } | null = winner
+  } | null = openRouterStream
     ? {
-        firstText: winner.firstText,
-        nextDelta: winner.attempt.nextDelta,
-        cancel: winner.attempt.cancel,
+        firstText: openRouterStream.firstText,
+        nextDelta: openRouterStream.nextDelta,
+        cancel: openRouterStream.cancel,
       }
-    : null;
+    : winner
+      ? {
+          firstText: winner.firstText,
+          nextDelta: winner.attempt.nextDelta,
+          cancel: winner.attempt.cancel,
+        }
+      : null;
   if (!source) {
     const fb = await openFallbackStream({
       system,
@@ -754,6 +789,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       temperature: 0.7,
       timeoutMs: 20_000,
       firstTokenTimeoutMs: 3_500,
+      deadline: Date.now() + 12_000,
     });
     if (fb) source = fb;
   }

@@ -12,6 +12,14 @@ import {
   type EngineId,
 } from "@/lib/scoring-engine";
 import {
+  DEFAULT_AI_ROUTING,
+  openRouterJobKey,
+  openRouterKillSwitch,
+  resolveAiRouting,
+  type AiRoutingConfig,
+} from "@/lib/openrouter";
+import { clearAiRoutingCache } from "@/lib/ai-routing";
+import {
   cfCreateDnsRecord, cfListDnsRecords, normaliseSlug,
   normaliseSubdomainLabel, validDnsTarget, validTargetUrl,
   type SubdomainPlan,
@@ -200,6 +208,9 @@ export async function GET(req: Request) {
   const engineConfig: EngineConfig = settingsMap.scoring_engine
     ? resolveEngineConfig(settingsMap.scoring_engine)
     : DEFAULT_ENGINE_CONFIG;
+  const aiRouting: AiRoutingConfig = settingsMap.ai_routing
+    ? resolveAiRouting(settingsMap.ai_routing)
+    : DEFAULT_AI_ROUTING;
 
   const [links, dnsCurrent, dnsAi, dnsApp] = await Promise.all([
     Promise.all(LINK_TARGETS.map(async (l) => ({ ...l, ...(await timedFetch(l.url)) }))),
@@ -251,6 +262,7 @@ export async function GET(req: Request) {
     jobsSource: showOverview ? (jobs ? "scan_jobs table" : "scan_jobs migration not applied yet") : "hidden by permission",
     recentUsers: showUsers && !recentUsers.error ? recentUsers.data : [],
     engineConfig: showSettings ? engineConfig : DEFAULT_ENGINE_CONFIG,
+    aiRouting: showSettings ? aiRouting : DEFAULT_AI_ROUTING,
     theme: {
       active: showThemes ? resolveThemeConfig(settingsMap.site_theme ?? null) : resolveThemeConfig(null),
       presets: THEME_PRESETS.map((t) => ({
@@ -273,11 +285,27 @@ export async function GET(req: Request) {
       ),
       cloudflare: cloudflareReadiness(),
       engineForceEnv: process.env.SCORE_ENGINE_FORCE ?? null,
+      openRouter: {
+        disabled: openRouterKillSwitch(),
+        coachKeyConfigured: Boolean(openRouterJobKey("coach")),
+        planKeyConfigured: Boolean(openRouterJobKey("plan")),
+        mealKeyConfigured: Boolean(openRouterJobKey("meal")),
+        maxKeyConfigured: Boolean(openRouterJobKey("max")),
+        fallbackKeyConfigured: Boolean(openRouterJobKey("fallback")),
+      },
       adminHostEnforced: adminHostEnforced(),
       adminHosts: allowedAdminHosts(),
     } : {
       paidKeyConfigured: false, geminiPoolKeys: 0, supabaseService: false,
       cloudflareConfigured: false, engineForceEnv: null,
+      openRouter: {
+        disabled: false,
+        coachKeyConfigured: false,
+        planKeyConfigured: false,
+        mealKeyConfigured: false,
+        maxKeyConfigured: false,
+        fallbackKeyConfigured: false,
+      },
       adminHostEnforced: adminHostEnforced(), adminHosts: [],
     },
     domains: showOverview ? [
@@ -314,6 +342,7 @@ export async function POST(req: Request) {
   const action = body.action;
   const actionPermission: Record<string, Permission> = {
     setEngine: "settings.edit", rollbackHybrid: "settings.edit",
+    setAiRouting: "settings.edit", rollbackAiRouting: "settings.edit",
     setTheme: "themes.publish", rollbackTheme: "themes.publish",
     warmPages: "overview.view",
     savePage: "content.edit", saveLink: "content.edit", createSubdomain: "content.edit",
@@ -362,6 +391,65 @@ export async function POST(req: Request) {
     if (error)
       return NextResponse.json({ error: "Could not save engine switch" }, { status: 500 });
     return NextResponse.json({ ok: true, engineConfig: next });
+  }
+
+  if (action === "setAiRouting" || action === "rollbackAiRouting") {
+    const { data: currentRow } = await auth.admin
+      .from("app_settings").select("value").eq("key", "ai_routing").maybeSingle();
+    const current = currentRow?.value
+      ? resolveAiRouting(currentRow.value)
+      : DEFAULT_AI_ROUTING;
+    const next: AiRoutingConfig =
+      action === "rollbackAiRouting"
+        ? {
+            ...current,
+            version: current.version + 1,
+            coach: "gemini",
+            plan: "gemini",
+            meal: "gemini",
+            maxFallback: false,
+          }
+        : resolveAiRouting({
+            ...current,
+            version: current.version + 1,
+            ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+            ...(body.coach !== undefined ? { coach: body.coach } : {}),
+            ...(body.plan !== undefined ? { plan: body.plan } : {}),
+            ...(body.meal !== undefined ? { meal: body.meal } : {}),
+            ...(body.coachModel !== undefined
+              ? { coachModel: body.coachModel }
+              : {}),
+            ...(body.planModel !== undefined
+              ? { planModel: body.planModel }
+              : {}),
+            ...(body.mealModel !== undefined
+              ? { mealModel: body.mealModel }
+              : {}),
+            ...(body.maxFallback !== undefined
+              ? { maxFallback: body.maxFallback }
+              : {}),
+            ...(body.maxModel !== undefined
+              ? { maxModel: body.maxModel }
+              : {}),
+            ...(body.lunaFallback !== undefined
+              ? { lunaFallback: body.lunaFallback }
+              : {}),
+            ...(body.requireZdr !== undefined
+              ? { requireZdr: body.requireZdr }
+              : {}),
+          });
+    const { error } = await auth.admin.from("app_settings").upsert(
+      {
+        key: "ai_routing", value: next,
+        updated_at: new Date().toISOString(),
+        updated_by: auth.actor.email,
+      },
+      { onConflict: "key" }
+    );
+    if (error)
+      return NextResponse.json({ error: "Could not save AI routing" }, { status: 500 });
+    clearAiRoutingCache();
+    return NextResponse.json({ ok: true, aiRouting: next });
   }
 
   if (action === "setTheme" || action === "rollbackTheme") {

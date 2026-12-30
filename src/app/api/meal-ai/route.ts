@@ -40,6 +40,14 @@ import {
   fetchR2ObjectBase64,
   isValidMealKey,
 } from "@/lib/cloudflare-edge";
+import { aiRoutingForLane } from "@/lib/ai-routing";
+import {
+  completeOpenRouterLadder,
+  modelChoiceForJob,
+  openRouterJobKey,
+  openRouterKillSwitch,
+  type AiRoutingConfig,
+} from "@/lib/openrouter";
 import {
   MEAL_FALLBACK_MODEL,
   MEAL_LEAD_MODEL,
@@ -303,9 +311,9 @@ async function callGeminiJson(
   userText: string,
   photoBase64: string,
   mimeType: string,
-  validate: (parsed: Record<string, unknown>) => boolean
+  validate: (parsed: Record<string, unknown>) => boolean,
+  deadline: number = Date.now() + OVERALL_DEADLINE_MS
 ): Promise<GeminiResult> {
-  const deadline = Date.now() + OVERALL_DEADLINE_MS;
   const raceModel = async (model: string) =>
     hedgedAttempts(
       orderedKeyIndexes(selection, model).map((ki) => ({
@@ -463,6 +471,161 @@ async function callGeminiJson(
       `${MEAL_LEAD_MODEL} is cooling down after a quota failure`,
     model: MEAL_LEAD_MODEL,
   };
+}
+
+
+const MEAL_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["isFood", "items", "uncertainty"],
+  properties: {
+    isFood: { type: "boolean" },
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "foodKey",
+          "gramsLow",
+          "gramsEstimate",
+          "gramsHigh",
+          "confidence",
+          "portionConfidence",
+          "notes",
+          "hiddenIngredients",
+        ],
+        properties: {
+          foodKey: { type: "string" },
+          gramsLow: { type: "number" },
+          gramsEstimate: { type: "number" },
+          gramsHigh: { type: "number" },
+          confidence: { type: "number" },
+          portionConfidence: { type: "number" },
+          notes: { type: "string" },
+          hiddenIngredients: {
+            type: "array",
+            items: { type: "string" },
+          },
+        },
+      },
+    },
+    uncertainty: { type: "string" },
+  },
+};
+
+const NUTRIENT_BLOCK_SCHEMA = {
+  type: ["object", "null"],
+  additionalProperties: false,
+  required: ["kcal", "proteinG", "carbsG", "fatG", "fibreG", "sodiumMg"],
+  properties: {
+    kcal: { type: ["number", "null"] },
+    proteinG: { type: ["number", "null"] },
+    carbsG: { type: ["number", "null"] },
+    fatG: { type: ["number", "null"] },
+    fibreG: { type: ["number", "null"] },
+    sodiumMg: { type: ["number", "null"] },
+  },
+};
+
+const LABEL_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "readable",
+    "productName",
+    "servingGrams",
+    "per100",
+    "perServing",
+    "confidence",
+    "notes",
+  ],
+  properties: {
+    readable: { type: "boolean" },
+    productName: { type: ["string", "null"] },
+    servingGrams: { type: ["number", "null"] },
+    per100: NUTRIENT_BLOCK_SCHEMA,
+    perServing: NUTRIENT_BLOCK_SCHEMA,
+    confidence: { type: "number" },
+    notes: { type: "string" },
+  },
+};
+
+/**
+ * Meal analysis ladder: Qwen4 on OpenRouter (meal key, strict
+ * schema, temperature 0, fixed seed, one repair), Luna fallback
+ * (fallback key), then the existing Gemini hedge inside the
+ * same 45s overall deadline. The quality gate and deterministic
+ * nutrition maths are unchanged for every provider. Meal photos
+ * only ever go to the pinned OpenRouter allowlist or Gemini.
+ */
+async function callMealAi(
+  selection: MealKeySelection,
+  routing: AiRoutingConfig,
+  mode: "meal" | "label",
+  system: string,
+  userText: string,
+  photoBase64: string,
+  mimeType: string,
+  validate: (parsed: Record<string, unknown>) => boolean
+): Promise<GeminiResult> {
+  const deadline = Date.now() + OVERALL_DEADLINE_MS;
+  const openRouter = await completeOpenRouterLadder({
+    job: "meal",
+    routing,
+    system,
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "image_url",
+            image_url: { url: `data:${mimeType};base64,${photoBase64}` },
+          },
+          { type: "text", text: userText },
+        ],
+      },
+    ],
+    json: true,
+    jsonSchema: {
+      name: mode === "meal" ? "mewmax_meal" : "mewmax_label",
+      schema: mode === "meal" ? MEAL_JSON_SCHEMA : LABEL_JSON_SCHEMA,
+    },
+    temperature: 0,
+    seed: 42,
+    maxTokens: 1500,
+    timeoutMs: 18_000,
+    deadline: deadline - 12_000,
+    validate: (text) => {
+      const parsed = parseJsonReply(text);
+      return parsed && validate(parsed) ? parsed : null;
+    },
+  });
+  if (openRouter) {
+    return {
+      ok: true,
+      parsed: openRouter.value,
+      error: "",
+      model: openRouter.model,
+    };
+  }
+  if (selection.keys.length === 0) {
+    return {
+      ok: false,
+      parsed: null,
+      error: "openrouter unavailable and no gemini keys configured",
+      model: MEAL_LEAD_MODEL,
+    };
+  }
+  return callGeminiJson(
+    selection,
+    system,
+    userText,
+    photoBase64,
+    mimeType,
+    validate,
+    deadline
+  );
 }
 
 function parseJsonReply(text: string): Record<string, unknown> | null {
@@ -815,13 +978,17 @@ async function handleMealRequest(
     return err("bad_request", "day must be today's date as YYYY-MM-DD.", 400);
   }
   const keySelection = getMealKeySelection();
-  if (keySelection.keys.length === 0) {
+  const mealOpenRouterReady =
+    !openRouterKillSwitch() &&
+    Boolean(openRouterJobKey("meal") || openRouterJobKey("fallback"));
+  if (keySelection.keys.length === 0 && !mealOpenRouterReady) {
     return err(
       "meal_ai_not_configured",
-      "Meal AI is not configured yet (no meal or main Gemini keys). Barcode lookup still works.",
+      "Meal AI is not configured yet (no meal AI keys). Barcode lookup still works.",
       503
     );
   }
+  const routing = await aiRoutingForLane("meal");
 
   // Resolve the photo: R2 mealKey wins when both are sent (the
   // object is deleted by the caller's finally either way); base64
@@ -891,9 +1058,15 @@ async function handleMealRequest(
   }
 
   // Identical photo from the same user: serve the cached result free —
-  // no cap slot, no AI quota.
+  // no cap slot, no AI quota. The routing signature is part of
+  // the key so a provider or model switch never replays another
+  // provider's answer as its own.
+  const routingSignature =
+    routing.enabled && routing.meal === "openrouter"
+      ? `openrouter:${modelChoiceForJob("meal", routing)}:${routing.requireZdr ? "zdr" : "nozdr"}:v1`
+      : "gemini:v1";
   const hash = createHash("sha256")
-    .update(`${ent.userId}:${mode}:`)
+    .update(`${ent.userId}:${mode}:${routingSignature}:`)
     .update(photoBase64)
     .digest("hex");
   const cached = cacheGet(hash);
@@ -919,8 +1092,10 @@ async function handleMealRequest(
     );
   }
 
-  const result = await callGeminiJson(
+  const result = await callMealAi(
     keySelection,
+    routing,
+    mode,
     mode === "meal" ? MEAL_SYSTEM : LABEL_SYSTEM,
     mode === "meal"
       ? "Identify the food in this meal photo and estimate portions."

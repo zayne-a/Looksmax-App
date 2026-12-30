@@ -21,16 +21,21 @@
 // - Safety: strict schema validation + a hard banned-term scan. A
 //   failed check falls back to the automated week, never to a partial
 //   or edited AI week.
-// - Generation runs on the fallback provider chain (Groq / NVIDIA /
-//   OpenRouter via completeWithFallback), NOT on the Gemini pool —
-//   so weekly generation never competes with plan generation quota.
+// - Generation runs Qwen4 on OpenRouter first (plan key), Luna
+//   fallback, then the generic chain (Groq / NVIDIA / Cloudflare).
+//   NOT on the Gemini pool, so weekly generation never competes
+//   with plan generation quota.
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 
 import { completeWithFallback } from "@/lib/ai-providers";
+import { aiRoutingForLane } from "@/lib/ai-routing";
+import { completeOpenRouterLadder } from "@/lib/openrouter";
 import { getRelevantKbExcerpts } from "@/lib/kb";
 import type { FaceMeasurements, QuizAnswers } from "@/lib/types";
+
+export const maxDuration = 120;
 
 // ---------- Weekly plan document (the saveable artifact) ----------
 
@@ -304,36 +309,91 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  // AI attempt: one lengthy, JSON-only generation on the fallback chain.
+  // AI attempt: Qwen4 on OpenRouter first (strict schema, one
+  // repair, Luna fallback), then the generic chain. The strict
+  // validator and safety scan stay authority for every provider.
   let doc: WeeklyPlanDoc | null = null;
   try {
     const excerpts = getRelevantKbExcerpts(measurements, quiz);
-    const res = await completeWithFallback({
-      system: WEEKLY_SYSTEM_PROMPT,
-      messages: [
-        {
-          role: "user",
-          content: buildUserBlock({
-            measurements,
-            quiz,
-            answers,
-            progress,
-            automatedWeek,
-            excerpts,
-          }),
-        },
-      ],
-      json: true,
-      maxTokens: 8192,
-      timeoutMs: 20_000,
-      deadline: Date.now() + SYNC_DEADLINE_MS,
-      maxAttempts: 8,
+    const userBlock = buildUserBlock({
+      measurements,
+      quiz,
+      answers,
+      progress,
+      automatedWeek,
+      excerpts,
     });
-    if (res) {
-      const parsed = extractJson(res.text);
-      if (isWeeklyPlanDoc(parsed) && passesWeeklySafety(parsed)) {
-        doc = parsed;
-      }
+    const deadline = Date.now() + SYNC_DEADLINE_MS;
+    const validateWeekly = (text: string): WeeklyPlanDoc | null => {
+      const parsed = extractJson(text);
+      return isWeeklyPlanDoc(parsed) && passesWeeklySafety(parsed)
+        ? parsed
+        : null;
+    };
+    const routing = await aiRoutingForLane("plan");
+    const openRouter = await completeOpenRouterLadder({
+      job: "plan",
+      routing,
+      system: WEEKLY_SYSTEM_PROMPT,
+      messages: [{ role: "user", content: userBlock }],
+      json: true,
+      jsonSchema: {
+        name: "mewmax_weekly_plan",
+        schema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["summary", "deltas", "days"],
+          properties: {
+            summary: { type: "string" },
+            deltas: { type: "array", items: { type: "string" } },
+            days: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["day", "focus", "tasks"],
+                properties: {
+                  day: { type: "string" },
+                  focus: { type: "string" },
+                  tasks: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      additionalProperties: false,
+                      required: ["title", "detail", "whyYou"],
+                      properties: {
+                        title: { type: "string" },
+                        detail: { type: "string" },
+                        whyYou: { type: "string" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      temperature: 0.3,
+      seed: 42,
+      maxTokens: 8192,
+      timeoutMs: 25_000,
+      deadline: deadline - 15_000,
+      validate: validateWeekly,
+    });
+    if (openRouter) {
+      doc = openRouter.value;
+    } else if (deadline - Date.now() > 5_000) {
+      const res = await completeWithFallback({
+        system: WEEKLY_SYSTEM_PROMPT,
+        messages: [{ role: "user", content: userBlock }],
+        json: true,
+        maxTokens: 8192,
+        timeoutMs: 20_000,
+        deadline,
+        maxAttempts: 8,
+      });
+      if (res) doc = validateWeekly(res.text);
     }
   } catch {
     doc = null;

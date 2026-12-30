@@ -10,6 +10,13 @@ import {
   encodeChatStreamEvent,
   type ChatStreamStage,
 } from "@/lib/chat-stream-protocol";
+import { aiRoutingForLane } from "@/lib/ai-routing";
+import {
+  modelChoiceForJob,
+  openOpenRouterStream,
+  openRouterJobKey,
+  openRouterKillSwitch,
+} from "@/lib/openrouter";
 import {
   buildCoachProgressRecord,
   parseCoachSnapshot,
@@ -25,8 +32,10 @@ import {
  * how it works, plans, pricing, protocols, troubleshooting — from the
  * knowledge base below, on his OWN dedicated Gemini key
  * (SUPPORT_GEMINI_API_KEY) so support chats never eat the plan/coach
- * pool's quota. Personal protocol coaching is the Coach's job; Max
- * points people there.
+ * pool's quota. Cheapest Qwen3.7 Flash on OpenRouter (separate
+ * capped Max key) is fallback only when Gemini produces nothing.
+ * Personal protocol coaching is the Coach's job; Max points
+ * people there.
  *
  * COACH MODE (POST { mode: "coach" }, native Coach tab): Coach —
  * MewMax's personal coach, NOT Max (Zayne, 2026-12-25) — coaching
@@ -37,6 +46,8 @@ import {
  * coach use at 40 user messages/day — the same accounting pattern as
  * /api/coach — and generation reuses the support key rotation below.
  */
+
+export const maxDuration = 90;
 
 const SYSTEM = `${SUPPORT_VOICE}
 
@@ -53,7 +64,7 @@ THE SCAN (in the app)
 - Scores are estimates from photos under current light and angle, a tracking tool, not a medical judgment. Rescan in similar light for fair comparisons. The "How your scan works" page on this website explains the method, evidence and limits: ${SITE_URL}/how-the-scan-works
 
 PRIVACY
-- Advanced AI reads structure, skin and proportions. Photos are used only to create the result, not sold, and not used to train models. Account data (scores, plan, progress) is stored securely. No MewMax email account or account sync is needed. Deletion is available on request from Profile.
+- Advanced AI reads structure, skin and proportions. Photos are used only to create the result and are not sold. Never claim photos are never used for training or never retained by AI providers; if asked, say AI processing providers may retain data under their own policies and point to the Privacy page. Account data (scores, plan, progress) is stored securely. No MewMax email account or account sync is needed. Deletion is available on request from Profile.
 
 FREE vs PRO
 - Free: true AI PSL score and Potential (never deliberately weakened to sell Pro), the Coach's free review naming their real weakest fixable cause and strongest asset from their own scan, locked previews with NO real scores or task titles under the blur, the Vault, mewing and debloat reads, guides, toolbox and calculators.
@@ -116,7 +127,7 @@ SALES AGENT — HELP FIRST, THEN SELL THE CLIMB HONESTLY
   • "Free score is probably fake or weakened": the free score is the true score, never weakened. Pro buys depth, never a higher number.
   • "Meal AI cannot be exact": correct, no photo weighs oil. That is why portions are grams you can edit, with a likely range and confidence, and calories always reconcile with macros.
   • "Generic plan?": the Coach designs from their scan, answers, meals and adherence, rebuilds the routine fresh daily, and changes it when they talk to it.
-  • "Privacy?": advanced AI reads the photos to create the result; photos are used only for that, not sold, not used to train models. Never claim offline or on-device scoring.
+  • "Privacy?": advanced AI reads the photos to create the result; photos are used only for that and not sold; never claim no training or no provider retention, point to the Privacy page. Never claim offline or on-device scoring.
   • "Will it work / guarantee?": no guarantee and no promised score gain. Potential is a work list with a number, not a promise. Habits plus honest rescans are the product.
   • "I already use a calorie app": then they are paying for one job; MewMax Pro adds the face motive, debloat link and Coach in the same subscription. Never claim cheaper than a named rival where it is not true.
 - Price framing uses ONLY the real numbers in PRICING. There is no free trial, so sell the free true score, Potential and Coach review as the risk-free start instead.
@@ -236,7 +247,7 @@ CURRENT PRODUCT FACTS (support only — these override any older generic descrip
 - Coach knows everything: scan and reasons, quiz answers, meals, sodium, protein, water, adherence, check-ins, conversation. Pro plan is designed by the Coach from that context. Routine is fresh today; telling the Coach a constraint (no gym, vegetarian, sore knee, ten minutes) redesigns it and reports added and removed tasks.
 - Community: 7-day debloat challenge on Home, joined for real, tracked day 1 to 7. No fake participant counts or ranks.
 - Website: FAQ ${SITE_URL}/faq and blog ${SITE_URL}/blog. Contact mewmaxapp@gmail.com.
-- Privacy: advanced AI reads structure, skin and proportions. Photos are used only to create the result, not sold, not used for training.
+- Privacy: advanced AI reads structure, skin and proportions. Photos are used only to create the result and are not sold; never claim no training or no provider retention, point to the Privacy page.
 - Report a problem: ask what screen, what they tapped, what happened, phone model and app version from [Settings](app:/settings). Send them to [Discord](https://discord.gg/HnRdpkwNQ2) support or mewmaxapp@gmail.com. Never ask for passwords, card details or scan photos in chat.
 `
       : "";
@@ -248,7 +259,7 @@ CURRENT PRODUCT FACTS (support only — these override any older generic descrip
   const scanStepsLine =
     mode === "coach"
       ? "- Steps: front-photo guide → side-photo guide → birth-date step (once) → short quiz → results. Advanced AI reads structure, skin and proportions. Photos are used only to create the result."
-      : "- Steps: front photo in the centred oval guide → side photo in the profile frame → birth-date step (once) → short quiz → AI PSL score and Potential. Advanced AI reads structure, skin and proportions. Photos are used only to create the result, not sold, not used for training.";
+      : "- Steps: front photo in the centred oval guide → side photo in the profile frame → birth-date step (once) → short quiz → AI PSL score and Potential. Advanced AI reads structure, skin and proportions. Photos are used only to create the result and are not sold; never claim no training or no provider retention, point to the Privacy page.";
   const qualityLine =
     mode === "coach"
       ? "- Quality gate: face visible and centred, big enough in frame, decent light, not blown out, not blurry. If rejected, the screen says exactly why; retakes are unlimited and free."
@@ -370,7 +381,7 @@ const SELLING_LAYER = `SELLING — THIS USER IS ON THE FREE PLAN, YOU ARE THE SA
 - Help first, then sell. When the question touches a locked feature, Pro, price, comparison or doubt, close with ONE short pitch and a tappable [Go Pro](app:/paywall) link with the local price from PRICING. Pure troubleshooting gets help only. Never repeat a pitch after a no.
 - Core pitch, both jobs one Pro: face scan with PSL, Potential and reasons, meal scan with portion grams and debloat check, one Coach who knows scan, answers, meals and progress and builds the routine fresh daily. A face app alone stops at the number; a calorie app alone has no face motive. Tomorrow's jaw starts tonight.
 - Pitch the unlock relevant to the question first, the other job as included bonus. Qualify with at most one question: face, food, or both?
-- Objections straight: expensive → local yearly per-day price from PRICING, both jobs included, shorter plans exist, no fake discount or countdown. Fake free score → free score is true, never weakened, Pro buys depth not a higher number. Meal exactness → grams editable, likely range, confidence, calories reconcile with macros. Generic plan → Coach designs from their data and rebuilds daily, conversation changes it. Privacy → photos used only to create the result, not sold, not training, never claim offline. Guarantee → none promised; Potential is a work list, habits and honest rescans are the product.
+- Objections straight: expensive → local yearly per-day price from PRICING, both jobs included, shorter plans exist, no fake discount or countdown. Fake free score → free score is true, never weakened, Pro buys depth not a higher number. Meal exactness → grams editable, likely range, confidence, calories reconcile with macros. Generic plan → Coach designs from their data and rebuilds daily, conversation changes it. Privacy → photos used only to create the result, not sold, AI providers may retain data under their policies, point to the Privacy page, never claim offline. Guarantee → none promised; Potential is a work list, habits and honest rescans are the product.
 - Never invent price, discount, deadline, testimonial, user count or result. Never shame appearance. If they say no, drop it gracefully.`;
 
 /** Pro users never hear a pitch — this overrides SALES AGENT. */
@@ -770,9 +781,11 @@ async function streamReply(
   system: string,
   onDelta: (text: string) => void,
   signal?: AbortSignal,
-  generation: ReplyGenerationOptions = {}
+  generation: ReplyGenerationOptions = {},
+  firstTokenDeadlineMs: number = SUPPORT_FIRST_TOKEN_DEADLINE_MS
 ): Promise<string | null> {
-  const deadline = Date.now() + SUPPORT_FIRST_TOKEN_DEADLINE_MS;
+  if (keys.length === 0) return null;
+  const deadline = Date.now() + firstTokenDeadlineMs;
   let winner: { attempt: SupportAttempt; firstText: string } | null = null;
   for (const [model, staggerMs] of [
     [SUPPORT_MODELS[0], 1_400],
@@ -819,13 +832,87 @@ async function streamReply(
   return full.trim() ? full : null;
 }
 
-async function askGeminiReply(
+
+/**
+ * Native Coach generation only. Max never calls this.
+ * Order: Qwen4 on OpenRouter (coach key), Luna fallback
+ * (fallback key), then the existing Gemini support pool inside
+ * the same 25s first-token budget. Temperature 0.55: lower than
+ * the old Gemini 0.7 to cut random drift in advice and numbers,
+ * high enough to keep Coach voice natural. Reasoning is off in
+ * the OpenRouter client. Once a token lands, that attempt owns
+ * the reply; partial text stands if the stream dies.
+ */
+async function streamCoachReply(
   keys: string[],
   contents: { role: string; parts: { text: string }[] }[],
   system: string,
-  generation: ReplyGenerationOptions = {}
+  onDelta: (text: string) => void,
+  signal?: AbortSignal
 ): Promise<string | null> {
-  return await streamReply(keys, contents, system, () => {}, undefined, generation);
+  const startedAt = Date.now();
+  const routing = await aiRoutingForLane("coach");
+  const messages = contents.map((c) => ({
+    role: (c.role === "model" ? "assistant" : "user") as
+      | "assistant"
+      | "user",
+    content: c.parts.map((part) => part.text).join(""),
+  }));
+  const stream = await openOpenRouterStream({
+    job: "coach",
+    routing,
+    system,
+    messages,
+    temperature: 0.55,
+    maxTokens: 4096,
+    timeoutMs: 55_000,
+    firstTokenTimeoutMs: 5_000,
+    deadline: startedAt + 9_000,
+    signal,
+  });
+  if (stream) {
+    let full = stream.firstText;
+    onDelta(stream.firstText);
+    for (;;) {
+      if (signal?.aborted) {
+        stream.cancel();
+        return full.trim() ? full : null;
+      }
+      const delta = await Promise.race([
+        stream.nextDelta(),
+        new Promise<null>((resolve) => {
+          if (!signal) return;
+          if (signal.aborted) resolve(null);
+          else signal.addEventListener("abort", () => resolve(null), { once: true });
+        }),
+      ]);
+      if (delta === null) break;
+      full += delta;
+      onDelta(delta);
+    }
+    return full.trim() ? full : null;
+  }
+  const remaining = Math.max(
+    8_000,
+    SUPPORT_FIRST_TOKEN_DEADLINE_MS - (Date.now() - startedAt)
+  );
+  return streamReply(
+    keys,
+    contents,
+    system,
+    onDelta,
+    signal,
+    { maxOutputTokens: 4096, temperature: 0.7 },
+    remaining
+  );
+}
+
+async function askCoachReply(
+  keys: string[],
+  contents: { role: string; parts: { text: string }[] }[],
+  system: string
+): Promise<string | null> {
+  return streamCoachReply(keys, contents, system, () => {});
 }
 
 /** Plain-text 200 body — the stream-mode reply shape. Chunks are
@@ -1236,13 +1323,12 @@ async function handleCoach(
   // way.
   if (responder) {
     responder.stage("writing");
-    const reply = await streamReply(
+    const reply = await streamCoachReply(
       keys,
       contents,
       coachSystem,
       (text) => responder.delta(text),
-      req.signal,
-      { maxOutputTokens: 4096, temperature: 0.7 }
+      req.signal
     );
     if (req.signal.aborted) return;
     if (reply === null) {
@@ -1258,7 +1344,7 @@ async function handleCoach(
   }
   if (stream) {
     return streamResponse(async (emit) => {
-      const reply = await streamReply(keys, contents, coachSystem, emit, req.signal, { maxOutputTokens: 4096, temperature: 0.7 });
+      const reply = await streamCoachReply(keys, contents, coachSystem, emit, req.signal);
       if (req.signal.aborted) return;
       if (reply === null) {
         emit(COACH_BUSY_REPLY);
@@ -1270,7 +1356,7 @@ async function handleCoach(
     });
   }
 
-  const reply = await askGeminiReply(keys, contents, coachSystem, { maxOutputTokens: 4096, temperature: 0.7 });
+  const reply = await askCoachReply(keys, contents, coachSystem);
   if (reply) {
     await admin
       .from("chat_messages")
@@ -1278,6 +1364,97 @@ async function handleCoach(
     return NextResponse.json({ reply });
   }
   return NextResponse.json({ reply: COACH_BUSY_REPLY }, { status: 200 });
+}
+
+
+/**
+ * Max generation: free Gemini primary, cheapest Qwen3.7 Flash
+ * on OpenRouter fallback (separate capped Max key, no Luna).
+ * Gemini gets a tight 10s first-token budget when the fallback
+ * is configured: quota, server and empty failures return from
+ * the Gemini waves immediately and fall through at once, and a
+ * hung Gemini path hands over at 10s instead of eating the
+ * whole 25s budget. Short replies, caps and streaming shapes
+ * are unchanged (1024 tokens, temperature 0.4). Qwen3.7 has no
+ * ZDR endpoint, so its fallback attempt explicitly relaxes ZDR;
+ * Alibaba retains 30 days with no training. Switching maxModel
+ * to qwen4 in routing restores ZDR automatically.
+ */
+async function streamMaxReply(
+  keys: string[],
+  contents: { role: string; parts: { text: string }[] }[],
+  system: string,
+  onDelta: (text: string) => void,
+  signal?: AbortSignal
+): Promise<string | null> {
+  const routing = await aiRoutingForLane("max");
+  const fallbackReady =
+    routing.enabled &&
+    routing.maxFallback &&
+    !openRouterKillSwitch() &&
+    Boolean(openRouterJobKey("max"));
+  const gemini = await streamReply(
+    keys,
+    contents,
+    system,
+    onDelta,
+    signal,
+    {},
+    fallbackReady ? 10_000 : SUPPORT_FIRST_TOKEN_DEADLINE_MS
+  );
+  if (gemini !== null || !fallbackReady || signal?.aborted) return gemini;
+  const model = modelChoiceForJob("max", routing);
+  const messages = contents.map((c) => ({
+    role: (c.role === "model" ? "assistant" : "user") as
+      | "assistant"
+      | "user",
+    content: c.parts.map((part) => part.text).join(""),
+  }));
+  const stream = await openOpenRouterStream({
+    job: "max",
+    routing: {
+      ...routing,
+      requireZdr: model === "qwen37" ? false : routing.requireZdr,
+    },
+    system,
+    messages,
+    temperature: 0.4,
+    maxTokens: 1024,
+    timeoutMs: 30_000,
+    firstTokenTimeoutMs: 4_000,
+    deadline: Date.now() + 6_000,
+    allowLunaFallback: false,
+    signal,
+  });
+  if (!stream) return null;
+  let full = stream.firstText;
+  onDelta(stream.firstText);
+  for (;;) {
+    if (signal?.aborted) {
+      stream.cancel();
+      return full.trim() ? full : null;
+    }
+    const delta = await Promise.race([
+      stream.nextDelta(),
+      new Promise<null>((resolve) => {
+        if (!signal) return;
+        if (signal.aborted) resolve(null);
+        else signal.addEventListener("abort", () => resolve(null), { once: true });
+      }),
+    ]);
+    if (delta === null) break;
+    full += delta;
+    onDelta(delta);
+  }
+  return full.trim() ? full : null;
+}
+
+async function askMaxReply(
+  keys: string[],
+  contents: { role: string; parts: { text: string }[] }[],
+  system: string
+): Promise<string | null> {
+  return streamMaxReply(keys, contents, system, () => {});
 }
 
 /* ------------------------------------------------------------------ */
@@ -1339,7 +1516,15 @@ async function runPost(
   stream: boolean,
   responder?: ChatResponder
 ): Promise<NextResponse | Response | void> {
-  if (keys.length === 0) {
+  const coachOpenRouterReady =
+    body.mode === "coach" &&
+    !openRouterKillSwitch() &&
+    Boolean(openRouterJobKey("coach") || openRouterJobKey("fallback"));
+  const maxOpenRouterReady =
+    body.mode !== "coach" &&
+    !openRouterKillSwitch() &&
+    Boolean(openRouterJobKey("max"));
+  if (keys.length === 0 && !coachOpenRouterReady && !maxOpenRouterReady) {
     if (responder) {
       responder.delta(
         "Support chat is briefly unavailable. Please try again in a little while."
@@ -1440,7 +1625,7 @@ async function runPost(
       : "I'm having trouble answering right now. Try again in a moment. Meanwhile /guides covers most how-to questions.";
     if (responder) {
       responder.stage("writing");
-      const reply = await streamReply(
+      const reply = await streamMaxReply(
         keys,
         contents,
         systemWithLanguage,
@@ -1453,7 +1638,7 @@ async function runPost(
       return;
     }
     return streamResponse(async (emit) => {
-      const reply = await streamReply(
+      const reply = await streamMaxReply(
         keys,
         contents,
         systemWithLanguage,
@@ -1464,7 +1649,7 @@ async function runPost(
     });
   }
 
-  const reply = await askGeminiReply(keys, contents, systemWithLanguage);
+  const reply = await askMaxReply(keys, contents, systemWithLanguage);
   if (reply) return NextResponse.json({ reply });
   return NextResponse.json(
     {

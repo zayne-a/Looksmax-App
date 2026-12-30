@@ -32,6 +32,12 @@ import type {
 import { buildFoundations, buildStubPlan, getRelevantKbExcerpts } from "@/lib/kb";
 import { extractProductTypes, topTriggerSources } from "@/lib/eval";
 import { completeWithFallback, fallbackConfigured } from "@/lib/ai-providers";
+import { aiRoutingForLane } from "@/lib/ai-routing";
+import {
+  completeOpenRouterLadder,
+  openRouterJobKey,
+  openRouterKillSwitch,
+} from "@/lib/openrouter";
 
 const PRIMARY_MODEL = "gemini-3.8-flash";
 const FALLBACK_MODEL = "gemini-3.6-flash";
@@ -300,7 +306,7 @@ function isValidPlan(p: unknown): p is AscendPlan {
 
 // ---------- Gemini prompt ----------
 
-const SYSTEM_PROMPT = `You are an evidence-based softmaxxing coach for the "Mewmax" app. You write personalized, structured self-improvement plans grounded in the measurements and knowledge-base excerpts provided. No two users get the same plan: every recommendation must be driven by the user's actual inputs. Scope is holistic — face, skin, body, sleep, hydration, presence: the user is being looksmaxxed end-to-end, never handed "skincare plus weight loss".
+const SYSTEM_PROMPT = `You are an evidence-based softmaxxing coach for the "MewMax" app. You write personalized, structured self-improvement plans grounded in the measurements and knowledge-base excerpts provided. No two users get the same plan: every recommendation must be driven by the user's actual inputs. Scope is holistic — face, skin, body, sleep, hydration, presence: the user is being looksmaxxed end-to-end, never handed "skincare plus weight loss".
 
 VOICE & FORMAT — THIS READS LIKE A PAID PROTOCOL, NEVER A CHATBOT ANSWER:
 - NO chatbot tells: no greetings ("Great question", "Let's dive in"), no motivation filler ("you've got this", "you're on your way"), no hedging paragraphs, no "it's important to remember / note that", no meta commentary about the plan itself. Open with substance, end with substance.
@@ -590,8 +596,35 @@ async function runPoolText<T>(
   parse: (text: string) => T | null,
   fallback?: { system: string; user: string; maxTokens: number }
 ): Promise<T | null> {
+  // OpenRouter first per part: Qwen4 on the plan key, one
+  // repair, Luna on the fallback key, same parse and safety
+  // validator. Temperature 0.3 with a fixed seed; the full
+  // prompt and 8192 output budget match the Gemini shape, not
+  // the compact free-tier fallback shape. Gemini pool and the
+  // generic chain stay behind with the remaining deadline.
+  const routing = await aiRoutingForLane("plan");
+  const openRouterDeadline = Math.min(
+    deadline - 15_000,
+    Date.now() + 40_000
+  );
+  if (openRouterDeadline - Date.now() > 5_000) {
+    const openRouter = await completeOpenRouterLadder({
+      job: "plan",
+      routing,
+      system: systemPrompt,
+      messages: [{ role: "user", content: userMessage }],
+      json: true,
+      temperature: 0.3,
+      seed: 42,
+      maxTokens: 8192,
+      timeoutMs: 20_000,
+      deadline: openRouterDeadline,
+      validate: parse,
+    });
+    if (openRouter) return openRouter.value;
+  }
+
   const keys = getApiKeys();
-  if (keys.length === 0) return null;
   const order = orderedKeyIndexes(keys.length, Date.now());
   let capacityStreak = 0;
 
@@ -631,7 +664,7 @@ async function runPoolText<T>(
   }
 
   // Gemini pool exhausted — try the independent-provider fallback
-  // chain (Groq → NVIDIA → OpenRouter → Cloudflare) before giving up
+  // chain (Groq → NVIDIA → Cloudflare) before giving up
   // on this job. The output goes through the SAME parse + validation
   // as Gemini output, so a fallback part is held to the same schema
   // and safety bar; anything that fails validation is discarded.
@@ -664,7 +697,7 @@ async function runPoolText<T>(
       // before OpenRouter was ever reached (observed 2026-10-21).
       timeoutMs: 30_000,
       deadline,
-      // Groq's models, the best NVIDIA keys' models, OpenRouter —
+      // Groq's models and the best NVIDIA keys' models —
       // then stop: more attempts are timeouts, not coverage.
       maxAttempts: 10,
     });
@@ -834,7 +867,14 @@ async function generatePremiumPlan(
   deadline: number
 ): Promise<{ plan: AscendPlan; source: "gemini" | "stub" }> {
   const stub = buildStubPlan(req.measurements ?? null, req.quiz);
-  if (getApiKeys().length === 0 && !fallbackConfigured())
+  const planOpenRouterReady =
+    !openRouterKillSwitch() &&
+    Boolean(openRouterJobKey("plan") || openRouterJobKey("fallback"));
+  if (
+    getApiKeys().length === 0 &&
+    !fallbackConfigured() &&
+    !planOpenRouterReady
+  )
     return { plan: stub, source: "stub" };
   const kbExcerpts = getRelevantKbExcerpts(req.measurements, req.quiz);
 
@@ -1061,7 +1101,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     // PREMIUM tier: two-pass AI curation. With no AI configured at all
     // it degrades to the same deterministic plan as free.
-    if (getApiKeys().length === 0 && !fallbackConfigured()) {
+    const planOpenRouterReady =
+      !openRouterKillSwitch() &&
+      Boolean(openRouterJobKey("plan") || openRouterJobKey("fallback"));
+    if (
+      getApiKeys().length === 0 &&
+      !fallbackConfigured() &&
+      !planOpenRouterReady
+    ) {
       const plan = buildStubPlan(planReq.measurements ?? null, planReq.quiz);
       logDiversity(plan);
       const res: PlanResponse = { plan, source: "stub", tier };

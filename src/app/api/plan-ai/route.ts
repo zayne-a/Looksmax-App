@@ -87,6 +87,12 @@ import {
   type MealDaySummary,
 } from "@/lib/meal-foods";
 import type { QuizAnswers } from "@/lib/types";
+import { aiRoutingForLane } from "@/lib/ai-routing";
+import {
+  completeOpenRouterLadder,
+  openRouterJobKey,
+  openRouterKillSwitch,
+} from "@/lib/openrouter";
 
 export const maxDuration = 60;
 
@@ -2361,6 +2367,98 @@ async function runLadder(
   return { ok: false, lastError, sawLeadQuota, deadlineHit: false };
 }
 
+
+/**
+ * OpenRouter plan attempt: Qwen4 on the plan key, one repair,
+ * Luna on the fallback key. Strict JSON schema where the
+ * provider supports it; parsePlan gates remain authority either
+ * way. Temperature 0.3 and a fixed seed for repeatability.
+ * Returns null to run the Gemini ladder with the remaining
+ * deadline (intake reserve preserved by the caller deadline).
+ */
+async function runOpenRouterPlan(
+  userText: string,
+  weakest: SignalKey | null,
+  deadline: number,
+  geminiOpts?: PlanLadderOptions
+): Promise<LadderResult | null> {
+  const routing = await aiRoutingForLane("plan");
+  const schema = {
+    type: "object",
+    additionalProperties: false,
+    required: ["sections", "priority"],
+    properties: {
+      sections: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["id", "title", "summary", "whyForYou", "tasks"],
+          properties: {
+            id: { type: "string", enum: SECTION_IDS },
+            title: { type: "string" },
+            summary: { type: "string" },
+            whyForYou: { type: "string" },
+            tasks: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: [
+                  "title",
+                  "detail",
+                  "frequency",
+                  "whyYou",
+                  "addresses",
+                  "payoff",
+                  "source",
+                ],
+                properties: {
+                  title: { type: "string" },
+                  detail: { type: "string" },
+                  frequency: { type: "string" },
+                  whyYou: { type: "string" },
+                  addresses: {
+                    type: "string",
+                    enum: [...SIGNAL_KEYS, "general"],
+                  },
+                  payoff: { type: ["string", "null"] },
+                  source: { type: ["string", "null"] },
+                },
+              },
+            },
+          },
+        },
+      },
+      priority: {
+        type: "array",
+        items: { type: "string", enum: SIGNAL_KEYS },
+      },
+    },
+  };
+  const result = await completeOpenRouterLadder({
+    job: "plan",
+    routing,
+    system: geminiOpts?.systemPrompt ?? SYSTEM_PROMPT,
+    messages: [{ role: "user", content: userText }],
+    json: true,
+    jsonSchema: { name: "mewmax_plan", schema },
+    temperature: 0.3,
+    seed: 42,
+    maxTokens: geminiOpts?.maxOutputTokens ?? 4096,
+    timeoutMs: 15_000,
+    deadline,
+    validate: (text) => parsePlan(text, weakest, geminiOpts?.parseOptions),
+  });
+  if (!result) return null;
+  return {
+    ok: true,
+    model: result.model,
+    sections: result.value.sections,
+    priority: result.value.priority,
+  };
+}
+
 // ---------- Auth (same pattern as /api/weekly-plan and /api/score-ai) ----------
 
 function serviceClient() {
@@ -2771,9 +2869,12 @@ export async function POST(req: NextRequest) {
   const weakest = weakestFixable(scores);
 
   const keys = getApiKeys();
-  if (keys.length === 0) {
+  const planOpenRouterReady =
+    !openRouterKillSwitch() &&
+    Boolean(openRouterJobKey("plan") || openRouterJobKey("fallback"));
+  if (keys.length === 0 && !planOpenRouterReady) {
     return NextResponse.json(
-      { ok: false, error: "ai_unavailable", detail: "no gemini keys configured" },
+      { ok: false, error: "ai_unavailable", detail: "no AI keys configured" },
       { status: 503 }
     );
   }
@@ -2820,27 +2921,54 @@ export async function POST(req: NextRequest) {
           parseOptions: { gates: planGates },
         }
       : { parseOptions: { gates: planGates } };
-  const result = isDaily || reliabilityFirst
-    ? await runLadder(
-        LITE_MODEL,
-        FLASH_LEAD,
-        userText,
-        weakest,
-        keys,
-        keyOrder,
-        deadline,
-        geminiOpts
+  // Qwen4 primary, Luna fallback, Gemini ladder behind. The
+  // OpenRouter deadline preserves Gemini time: intake keeps its
+  // full fallback reserve, other modes keep at least 15s.
+  const openRouterDeadline = isIntakeToday
+    ? Math.min(
+        deadline - INTAKE_TODAY_FALLBACK_RESERVE_MS,
+        startedAt + 20_000
       )
-    : await runLadder(
-        FLASH_LEAD,
-        LITE_MODEL,
-        userText,
-        weakest,
-        keys,
-        keyOrder,
-        deadline,
-        geminiOpts
-      );
+    : Math.min(deadline - 15_000, startedAt + 32_000);
+  const openRouterResult =
+    openRouterDeadline - Date.now() > 3_000
+      ? await runOpenRouterPlan(
+          userText,
+          weakest,
+          openRouterDeadline,
+          geminiOpts
+        )
+      : null;
+  const result: LadderResult =
+    openRouterResult ??
+    (keys.length === 0
+      ? {
+          ok: false,
+          lastError: "openrouter unavailable and no gemini keys configured",
+          sawLeadQuota: false,
+          deadlineHit: false,
+        }
+      : isDaily || reliabilityFirst
+        ? await runLadder(
+            LITE_MODEL,
+            FLASH_LEAD,
+            userText,
+            weakest,
+            keys,
+            keyOrder,
+            deadline,
+            geminiOpts
+          )
+        : await runLadder(
+            FLASH_LEAD,
+            LITE_MODEL,
+            userText,
+            weakest,
+            keys,
+            keyOrder,
+            deadline,
+            geminiOpts
+          ));
   console.info(JSON.stringify({
     event: "plan_ai",
     mode: isIntakeToday ? "intake-today" : isDaily ? "daily" : "weekly",
