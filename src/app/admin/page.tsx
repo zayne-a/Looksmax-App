@@ -6,6 +6,8 @@ import { useAdmin, useAdminToken } from "@/components/admin/AdminShell";
 import { AdminSkeleton } from "@/components/admin/ui";
 import BrandLoading from "@/components/BrandLoading";
 import { SITE_URL } from "@/lib/site-url";
+import { canOpenControl, landingPathForPermissions } from "@/lib/admin-landing";
+import { useRouter } from "next/navigation";
 
 /**
  * /admin — MewMax control centre (2026-12-25). Cloudflare-style
@@ -143,7 +145,12 @@ function Pill({ children, color = C.mint }: { children: React.ReactNode; color?:
 }
 
 function ControlCentre({ token }: { token: string }) {
-  const { toast, has, actor } = useAdmin();
+  const { toast, has, actor, permissions } = useAdmin();
+  const router = useRouter();
+  const controlAllowed = actor.kind === "owner" || canOpenControl(permissions);
+  useEffect(() => {
+    if (!controlAllowed) router.replace(landingPathForPermissions(permissions));
+  }, [controlAllowed, permissions, router]);
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<Control | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -184,7 +191,7 @@ function ControlCentre({ token }: { token: string }) {
     }
   }, [token]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (controlAllowed) void load(); }, [load, controlAllowed]);
 
   const act = async (name: string, body: Record<string, unknown>) => {
     setBusy(name); setNotice(null);
