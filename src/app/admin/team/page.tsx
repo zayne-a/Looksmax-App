@@ -271,7 +271,7 @@ export default function TeamAccessPage() {
       key: string,
       body: Record<string, unknown>,
       success: string
-    ): Promise<boolean> => {
+    ): Promise<Record<string, unknown> | null> => {
       setBusy(key);
       setError(null);
       try {
@@ -284,22 +284,23 @@ export default function TeamAccessPage() {
           },
           body: JSON.stringify(body),
         });
-        const json = (await res.json().catch(() => ({}))) as {
-          error?: string;
-        };
+        const json = (await res.json().catch(() => ({}))) as Record<
+          string,
+          unknown
+        > & { error?: string };
         if (!res.ok) {
           const message = json.error ?? "Something went wrong.";
           setError(message);
           toast(message, "error");
-          return false;
+          return null;
         }
-        toast(success);
+        if (success) toast(success);
         await load();
-        return true;
+        return json;
       } catch {
         setError("Network error. Try again.");
         toast("Network error. Try again.", "error");
-        return false;
+        return null;
       } finally {
         setBusy(null);
       }
@@ -398,7 +399,7 @@ export default function TeamAccessPage() {
       toast("Pick at least one permission for this mod.", "error");
       return;
     }
-    const ok = await act(
+    const result = await act(
       "invite",
       {
         action: "invite",
@@ -407,9 +408,21 @@ export default function TeamAccessPage() {
         path,
         permissions: invPerms,
       },
-      `Invite sent. ${invName.trim()} will sign in at mewmax.xyz/${path}.`
+      ""
     );
-    if (ok) {
+    if (result) {
+      const email = result.email as { sent?: boolean; error?: string } | undefined;
+      if (email?.sent)
+        toast(
+          `Invite emailed to ${invEmail.trim()} with the door mewmax.xyz/${path}, their access and the steps.`
+        );
+      else
+        toast(
+          `Invite saved, but the email did not send${email?.error ? `: ${email.error}` : "."} Share mewmax.xyz/${path} yourself or resend below.`,
+          "error"
+        );
+    }
+    if (result) {
       setInvName("");
       setInvEmail("");
       setInvPath("");
@@ -477,6 +490,23 @@ export default function TeamAccessPage() {
       { action: "restore", memberId: member.id },
       `${member.name} restored. They sign in again with a fresh code.`
     );
+  };
+
+  const resendInvite = async (inviteRow: Invite) => {
+    const result = await act(
+      `resend-${inviteRow.id}`,
+      { action: "resendInvite", inviteId: inviteRow.id },
+      ""
+    );
+    if (!result) return;
+    const email = result.email as { sent?: boolean; error?: string } | undefined;
+    if (email?.sent)
+      toast(`Invite email resent to ${inviteRow.email}.`);
+    else
+      toast(
+        `Email did not send${email?.error ? `: ${email.error}` : "."}`,
+        "error"
+      );
   };
 
   const cancelInvite = async (inviteRow: Invite) => {
@@ -797,7 +827,19 @@ export default function TeamAccessPage() {
                       Expires {fmtDate(inviteRow.expiresAt)}
                     </td>
                     <td className="px-5 py-4">
-                      <div className="flex justify-end">
+                      <div className="flex justify-end gap-2">
+                        {inviteRow.status === "pending" ? (
+                          <button
+                            type="button"
+                            className={btnGhost}
+                            disabled={busy !== null}
+                            onClick={() => void resendInvite(inviteRow)}
+                          >
+                            {busy === `resend-${inviteRow.id}`
+                              ? "Sending…"
+                              : "Resend email"}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           className={btnDanger}

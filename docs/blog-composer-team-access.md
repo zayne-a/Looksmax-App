@@ -99,3 +99,22 @@ Verified 30 Dec 2026:
   the provider DKIM and SPF records in Cloudflare, keep DMARC, then
   send a test code to an invited mod and confirm sender, code and
   login before calling it branded.
+
+## Invite confirmation email
+
+Inviting a mod now emails them directly from
+`MewMax <noreply@mewmax.xyz>` via Resend (`src/lib/team-invite-email.ts`):
+the exact owner-chosen door (for example `https://mewmax.xyz/admin-v1`),
+their permissions in plain words, the sign-in steps (open door, enter
+the exact invited email, enter the emailed code), and the 24-hour
+expiry. It carries no code or secret; the code still comes from
+Supabase Auth at sign-in. Pending invites have a **Resend email**
+button. If sending fails the invite still saves, the owner sees the
+real reason, and the audit log records `team.invite_email_failed`.
+
+Requirement: `RESEND_API_KEY` in Vercel Production env for the
+`looksmax-app` project (Resend domain `mewmax.xyz` verified
+30 Dec 2026). The NativeMode project's key is a sensitive Vercel
+variable and cannot be read back; create a sending-access key in
+Resend for `mewmax.xyz` and set it on this project. Never paste the
+key in chat or commit it.

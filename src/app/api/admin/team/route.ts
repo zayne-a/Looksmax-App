@@ -19,6 +19,7 @@ import {
   type TeamInvite,
   type TeamMember,
 } from "@/lib/team-access";
+import { sendTeamInviteEmail } from "@/lib/team-invite-email";
 
 
 const notFound = () => NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -98,7 +99,22 @@ export async function POST(req: Request) {
     if (!(await saveInvite(invite)))
       return NextResponse.json({ error: "Could not save invite. Private storage unavailable." }, { status: 503 });
     await audit(auth.actor.email, "team.invite", email, `/${path} · ${permissions.join(", ") || "no permissions"}`, ip);
-    return NextResponse.json({ ok: true, invite, loginUrl: `https://mewmax.xyz/${path}` });
+    // Confirmation email to the mod: exact door, permissions, steps.
+    // Invite stays saved even if email fails; owner sees the truth.
+    const emailResult = await sendTeamInviteEmail(invite);
+    await audit(
+      auth.actor.email,
+      emailResult.sent ? "team.invite_email_sent" : "team.invite_email_failed",
+      email,
+      emailResult.sent ? `/${path}` : emailResult.error,
+      ip
+    );
+    return NextResponse.json({
+      ok: true,
+      invite,
+      loginUrl: `https://mewmax.xyz/${path}`,
+      email: emailResult,
+    });
   }
 
   if (action === "update") {
@@ -156,6 +172,22 @@ export async function POST(req: Request) {
     const ended = await endMemberSessions(member.id);
     await audit(auth.actor.email, "team.end_sessions", member.email, `${ended} session(s) ended`, ip);
     return NextResponse.json({ ok: true, sessionsEnded: ended });
+  }
+
+  if (action === "resendInvite") {
+    const invite = invites.find((i) => i.id === body.inviteId);
+    if (!invite) return bad("Invite not found.");
+    if (invite.status !== "pending")
+      return bad("Only a pending invite can be resent. Send a fresh invite.");
+    const emailResult = await sendTeamInviteEmail(invite);
+    await audit(
+      auth.actor.email,
+      emailResult.sent ? "team.invite_email_sent" : "team.invite_email_failed",
+      invite.email,
+      emailResult.sent ? `/${invite.path} · resend` : emailResult.error,
+      ip
+    );
+    return NextResponse.json({ ok: true, invite, email: emailResult });
   }
 
   if (action === "cancelInvite") {

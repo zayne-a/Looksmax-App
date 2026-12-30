@@ -38,3 +38,34 @@ const emailTemplate = readFileSync(new URL("../docs/supabase-team-login-email.ht
 assert.match(emailTemplate, /\{\{ \.Token \}\}/);
 assert.doesNotMatch(emailTemplate, /ConfirmationURL|TokenHash/);
 console.log("team login code-only + shared path tests pass");
+
+// Team invite email: exact door, permissions, steps, honest failure.
+import { buildInviteEmail, sendTeamInviteEmail, INVITE_FROM } from "../src/lib/team-invite-email.ts";
+const invite = { id:"i1", name:"A<B>", email:"mod@example.com", path:"admin-v1",
+  permissions:["blogs.edit","approvals.decide"] as ("blogs.edit"|"approvals.decide")[], status:"pending" as const,
+  createdAt:"2026-12-30T00:00:00Z", expiresAt:"2026-12-31T00:00:00Z", createdBy:"owner" };
+const mail = buildInviteEmail(invite);
+assert.match(mail.html, /https:\/\/mewmax\.xyz\/admin-v1/);
+assert.match(mail.html, /Create and edit blog drafts/);
+assert.match(mail.html, /Approve or reject submissions/);
+assert.match(mail.text, /Enter this exact email: mod@example\.com/);
+assert.match(mail.text, /sign-in code arrives by email/i);
+assert.doesNotMatch(mail.html, /A<B>/);
+assert.equal(INVITE_FROM, "MewMax <noreply@mewmax.xyz>");
+const noKey = await sendTeamInviteEmail(invite, {});
+assert.equal(noKey.sent, false);
+let seen: any = null;
+const okSend = await sendTeamInviteEmail(invite, { RESEND_API_KEY: "test-key" }, async (url: any, init: any) => {
+  seen = { url, body: JSON.parse(init.body), auth: init.headers.Authorization };
+  return new Response(JSON.stringify({ id: "email_1" }), { status: 200 });
+});
+assert.equal(okSend.sent, true);
+assert.equal(seen.url, "https://api.resend.com/emails");
+assert.equal(seen.body.from, "MewMax <noreply@mewmax.xyz>");
+assert.deepEqual(seen.body.to, ["mod@example.com"]);
+assert.match(seen.body.html, /admin-v1/);
+const refused = await sendTeamInviteEmail(invite, { RESEND_API_KEY: "k" }, async () =>
+  new Response(JSON.stringify({ message: "domain not verified" }), { status: 403 }));
+assert.equal(refused.sent, false);
+assert.match((refused as any).error, /domain not verified/);
+console.log("team invite email tests pass");
