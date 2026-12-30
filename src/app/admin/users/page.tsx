@@ -315,6 +315,25 @@ interface DirectoryUser {
   is_admin: boolean;
   is_owner: boolean;
   scan_count: number;
+  tags: string[];
+}
+
+const USER_FILTERS = [
+  { id: "app", label: "App users" },
+  { id: "all", label: "All" },
+  { id: "discord", label: "Discord" },
+  { id: "team", label: "Team" },
+  { id: "admins", label: "Admins" },
+] as const;
+type UserFilter = (typeof USER_FILTERS)[number]["id"];
+
+function tagCls(tag: string): string {
+  if (tag === "Owner") return "border-gold/50 bg-gold/15 text-gold-soft";
+  if (tag === "Admin") return "border-rose-400/40 bg-rose-400/10 text-rose-200";
+  if (tag.startsWith("Team")) return "border-violet-400/40 bg-violet-400/10 text-violet-200";
+  if (tag === "Discord") return "border-indigo-400/40 bg-indigo-400/10 text-indigo-200";
+  if (tag === "App user") return "border-[#5EEAD4]/40 bg-[#5EEAD4]/10 text-[#5EEAD4]";
+  return "border-white/15 bg-white/[0.05] text-zinc-400";
 }
 
 interface UserDetail {
@@ -435,6 +454,8 @@ function UserDirectory({
   onProChanged: () => void;
 }) {
   const [q, setQ] = useState("");
+  const [category, setCategory] = useState<UserFilter>("app");
+  const [counts, setCounts] = useState<Record<string, number>>({});
   const [users, setUsers] = useState<DirectoryUser[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -468,29 +489,32 @@ function UserDirectory({
   };
 
   const search = useCallback(
-    async (term: string) => {
+    async (term: string, cat: UserFilter = category) => {
       try {
         const res = await fetch(
-          `/api/admin/users?q=${encodeURIComponent(term)}`,
+          `/api/admin/users?q=${encodeURIComponent(term)}&category=${cat}`,
           { headers: { Authorization: `Bearer ${token}` } }
         );
         if (!res.ok) {
           setStatus("Search failed — try again.");
           return;
         }
-        const json = (await res.json()) as { users?: DirectoryUser[] };
+        const json = (await res.json()) as { users?: DirectoryUser[]; counts?: Record<string, number> };
         setUsers(Array.isArray(json.users) ? json.users : []);
+        setCounts(json.counts ?? {});
         setLoaded(true);
       } catch {
         setStatus("Search failed — check your connection.");
       }
     },
-    [token]
+    [token, category]
   );
 
   useEffect(() => {
-    void search("");
-  }, [search]);
+    void search(q, category);
+    // Category change refetches; typing searches on Enter/button.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [category]);
 
   const act = async (
     u: DirectoryUser,
@@ -550,9 +574,9 @@ function UserDirectory({
         User directory
       </h2>
       <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-        Every account, newest first. Search by email or full Account
-        ID, grant or revoke Pro, and promote trusted accounts to
-        admin. Owner accounts are locked — their access is permanent.
+        Tagged by real source: app activity, Discord identity, team
+        records, admin flag and owner email. App users show first;
+        switch to All, Discord, Team or Admins when needed.
       </p>
       <div className="mt-4 flex flex-col gap-2 sm:flex-row">
         <input
@@ -573,6 +597,24 @@ function UserDirectory({
           Search
         </Button>
       </div>
+      <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="User type filter">
+        {USER_FILTERS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            role="tab"
+            aria-selected={category === f.id}
+            onClick={() => setCategory(f.id)}
+            className={`rounded-full border px-4 py-2 text-xs font-extrabold transition ${
+              category === f.id
+                ? "border-[#5EEAD4] bg-[#5EEAD4] text-black"
+                : "border-white/15 bg-white/[0.04] text-bone hover:border-[#5EEAD4]/60"
+            }`}
+          >
+            {f.label}{counts[f.id] != null ? ` · ${counts[f.id]}` : ""}
+          </button>
+        ))}
+      </div>
       {status && (
         <p className="mt-3 text-xs font-semibold text-gold-soft">{status}</p>
       )}
@@ -580,7 +622,7 @@ function UserDirectory({
         {loaded && users.length === 0 ? (
           <Card>
             <p className="text-sm text-muted">
-              No accounts match that search.
+              No {USER_FILTERS.find((f) => f.id === category)?.label.toLowerCase()} match that search.
             </p>
           </Card>
         ) : (
@@ -592,10 +634,11 @@ function UserDirectory({
                     {u.email ?? "Guest account"}
                   </p>
                   <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                    {u.is_owner && <span className={pillCls}>Owner admin</span>}
-                    {!u.is_owner && u.is_admin && (
-                      <span className={pillCls}>Admin</span>
-                    )}
+                    {(u.tags ?? []).map((tag) => (
+                      <span key={tag} className={`rounded-full border px-2 py-0.5 font-bold uppercase tracking-widest ${tagCls(tag)}`}>
+                        {tag}
+                      </span>
+                    ))}
                     {u.is_premium && (
                       <span className="rounded-full border border-white/15 bg-white/[0.05] px-2 py-0.5 font-bold uppercase tracking-widest text-bone">
                         Pro

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-api";
 import { isOwnerAdminEmail } from "@/lib/admin";
+import { classifyUser, cleanCategory, matchesCategory, type UserCategory, type UserTag } from "@/lib/user-tags";
+import { listInvites, listMembers } from "@/lib/team-access";
 
 /**
  * /api/admin/users — the user directory behind /admin/users
@@ -27,66 +29,83 @@ interface DirectoryRow {
   is_admin: boolean;
   is_owner: boolean;
   scan_count: number;
+  tags: UserTag[];
 }
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** GET ?q=<email substring or full Account ID> — up to 50 profiles,
- *  newest first, each with its real scan count. Empty q returns the
- *  newest 50. A full Account ID matches that exact profile, which
- *  is how guest accounts (no email) are found. */
+/** GET ?q=&category=app|discord|team|admins|all (default app).
+ *  Tags come from real source records only: app activity/scans or an
+ *  anonymous guest account = App user; creator_profiles Discord
+ *  identity = Discord; team member/invite records = Team; profile
+ *  is_admin = Admin; owner email = Owner. A bare email profile with
+ *  no source evidence is Unclassified, never guessed as an app user. */
 export async function GET(req: Request) {
   const auth = await requireAdmin(req, ["users.view", "users.manage"]);
   if (!auth) return forbidden();
   const { admin } = auth;
-
-  const detailId = (new URL(req.url).searchParams.get("detail") ?? "").trim();
+  const params = new URL(req.url).searchParams;
+  const detailId = (params.get("detail") ?? "").trim();
   if (detailId) return userDetail(admin, detailId);
-
-  const q = (new URL(req.url).searchParams.get("q") ?? "")
-    .trim()
-    .slice(0, 100);
+  const q = (params.get("q") ?? "").trim().slice(0, 100);
+  const category = cleanCategory(params.get("category"));
 
   let query = admin
     .from("profiles")
     .select("id, email, created_at, is_premium, is_admin")
     .order("created_at", { ascending: false })
-    .limit(50);
+    .limit(500);
   if (q && UUID_RE.test(q)) query = query.eq("id", q.toLowerCase());
   else if (q) query = query.ilike("email", `%${q}%`);
-
   const { data: profiles, error } = await query;
-  if (error) {
-    return NextResponse.json(
-      { error: "Could not load users" },
-      { status: 500 }
-    );
+  if (error) return NextResponse.json({ error: "Could not load users" }, { status: 500 });
+  const rows = (profiles ?? []) as Omit<DirectoryRow, "is_owner" | "scan_count" | "tags">[];
+  if (rows.length === 0) {
+    return NextResponse.json({ users: [], category, counts: { app: 0, discord: 0, team: 0, admins: 0, all: 0 } });
   }
-  const rows = (profiles ?? []) as DirectoryRow[];
-  if (rows.length === 0) return NextResponse.json({ users: [] });
-
-  // Real scan counts for exactly these users, tallied in JS.
-  const counts = new Map<string, number>();
-  const { data: scanRows } = await admin
-    .from("scans")
-    .select("user_id")
-    .in(
-      "user_id",
-      rows.map((r) => r.id)
-    )
-    .limit(20000);
-  for (const s of scanRows ?? []) {
-    const uid = s.user_id as string;
-    counts.set(uid, (counts.get(uid) ?? 0) + 1);
+  const ids = rows.map((r) => r.id);
+  const [scanRes, activityRes, creatorRes, members, invites] = await Promise.all([
+    admin.from("scans").select("user_id").in("user_id", ids).limit(20000),
+    admin.from("user_activity").select("user_id, app_opens").in("user_id", ids),
+    admin.from("creator_profiles").select("id, discord_id, discord_username").in("id", ids),
+    listMembers().catch(() => []),
+    listInvites().catch(() => []),
+  ]);
+  const scanCounts = new Map<string, number>();
+  for (const s of scanRes.data ?? []) scanCounts.set(s.user_id as string, (scanCounts.get(s.user_id as string) ?? 0) + 1);
+  const appOpens = new Map((activityRes.data ?? []).map((a) => [a.user_id as string, Number(a.app_opens ?? 0)]));
+  const discordIds = new Set((creatorRes.data ?? []).filter((c) => c.discord_id || c.discord_username).map((c) => c.id as string));
+  const teamByEmail = new Map<string, "active" | "pending" | "revoked">();
+  const teamByUserId = new Map<string, "active" | "pending" | "revoked">();
+  for (const i of invites) if (i.status === "pending") teamByEmail.set(i.email.toLowerCase(), "pending");
+  for (const m of members) {
+    teamByEmail.set(m.email.toLowerCase(), m.status);
+    if (m.supabaseUserId) teamByUserId.set(m.supabaseUserId, m.status);
   }
-
+  const tagged = rows.map((r) => {
+    const isOwner = isOwnerAdminEmail(r.email ?? "");
+    const tags = classifyUser({
+      email: r.email,
+      isAdmin: r.is_admin,
+      isOwner,
+      appOpens: appOpens.get(r.id) ?? 0,
+      scanCount: scanCounts.get(r.id) ?? 0,
+      hasDiscord: discordIds.has(r.id),
+      teamStatus: teamByUserId.get(r.id) ?? (r.email ? teamByEmail.get(r.email.toLowerCase()) ?? null : null),
+    });
+    return { ...r, is_owner: isOwner, scan_count: scanCounts.get(r.id) ?? 0, tags };
+  });
+  const counts = Object.fromEntries(
+    (["app", "discord", "team", "admins", "all"] as UserCategory[]).map((c) => [
+      c,
+      tagged.filter((u) => matchesCategory(u.tags, c)).length,
+    ])
+  );
   return NextResponse.json({
-    users: rows.map((r) => ({
-      ...r,
-      is_owner: isOwnerAdminEmail(r.email ?? ""),
-      scan_count: counts.get(r.id) ?? 0,
-    })),
+    users: tagged.filter((u) => matchesCategory(u.tags, category)).slice(0, 50),
+    category,
+    counts,
   });
 }
 

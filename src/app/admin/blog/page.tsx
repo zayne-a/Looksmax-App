@@ -813,7 +813,7 @@ export default function BlogComposerPage() {
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-400">
             Write on desktop, autosave as you type, schedule in IST, publish
             when it is ready.
-            {!canEdit ? " You have view-only blog access." : ""}
+            {!canEdit ? " View-only: creating needs the Create and edit blog drafts permission from the owner." : ""}
             {canEdit && !canPublish ? " Publishing needs blogs.publish." : ""}
           </p>
         </div>
@@ -823,8 +823,9 @@ export default function BlogComposerPage() {
           </button>
           <button
             type="button"
-            className={btnMint}
+            className={`${btnMint} disabled:cursor-not-allowed disabled:opacity-40`}
             disabled={!canEdit}
+            title={canEdit ? "Create a new blog draft" : "Needs Create and edit blog drafts permission"}
             onClick={() => openPost(blankPost())}
           >
             New post

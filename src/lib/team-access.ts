@@ -26,7 +26,7 @@ export const PERMISSION_CATALOG = [
   { id: "approvals.decide", label: "Approve or reject submissions", group: "Approvals" },
   { id: "posts.view", label: "View forum posts", group: "Posts" },
   { id: "posts.delete", label: "Delete forum posts and comments", group: "Posts" },
-  { id: "blogs.view", label: "View blog posts and drafts", group: "Blogs" },
+  { id: "blogs.view", label: "View blogs only (cannot create)", group: "Blogs" },
   { id: "blogs.edit", label: "Create and edit blog drafts", group: "Blogs" },
   { id: "blogs.publish", label: "Publish and schedule blog posts", group: "Blogs" },
   { id: "blogs.delete", label: "Trash and delete blog posts", group: "Blogs" },

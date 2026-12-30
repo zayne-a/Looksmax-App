@@ -83,3 +83,25 @@ assert.equal(landingPathForPermissions(["blogs.edit"]), "/admin/blog");
 assert.equal(canOpenControl(["settings.edit"]), true);
 assert.equal(canOpenControl(["users.manage"]), true);
 console.log("permission group view tests pass");
+
+// User directory tags + filters: source evidence only, App default.
+import { classifyUser, cleanCategory, matchesCategory } from "../src/lib/user-tags.ts";
+const base = { email:"a@x.com", isAdmin:false, isOwner:false, appOpens:0, scanCount:0, hasDiscord:false, teamStatus:null } as const;
+assert.deepEqual(classifyUser({...base, appOpens:3}), ["App user"]);
+assert.deepEqual(classifyUser({...base, email:null}), ["App user"]);
+assert.deepEqual(classifyUser({...base, hasDiscord:true}), ["Discord"]);
+assert.deepEqual(classifyUser({...base, teamStatus:"active"}), ["Team"]);
+assert.deepEqual(classifyUser({...base, teamStatus:"pending"}), ["Team invite"]);
+assert.deepEqual(classifyUser({...base, isAdmin:true, isOwner:true, appOpens:1}), ["App user","Admin","Owner"]);
+assert.deepEqual(classifyUser(base), ["Unclassified"]);
+assert.equal(cleanCategory(null), "app");
+assert.equal(matchesCategory(["Team"], "app"), false);
+assert.equal(matchesCategory(["App user","Team"], "team"), true);
+console.log("user tag filter tests pass");
+
+// Blog create: edit permission creates/saves, view alone cannot.
+const blogRoute = readFileSync(new URL("../src/app/api/admin/blog/route.ts", import.meta.url), "utf8");
+assert.match(blogRoute, /action === "save"[\s\S]*hasPermission\(auth\.actor, "blogs\.edit"\)/);
+assert.equal(hasPermission({kind:"mod",id:"1",name:"M",email:"m@x.com",permissions:["blogs.edit"]}, "blogs.edit"), true);
+assert.equal(hasPermission({kind:"mod",id:"1",name:"M",email:"m@x.com",permissions:["blogs.view"]}, "blogs.edit"), false);
+console.log("blog create permission tests pass");
