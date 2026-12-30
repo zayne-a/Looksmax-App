@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { isAdminHost, normaliseHost } from "@/lib/admin-host";
+import { landingPathForPermissions } from "@/lib/admin-landing";
 import {
   MOD_COOKIE,
   audit,
@@ -189,7 +190,7 @@ export async function POST(req: Request) {
     const remember = body.remember !== false;
     const { token } = await createSession(activeMember, req, remember);
     await audit(email, "team.login", email, `/${path}`, ip);
-    const res = NextResponse.json({ ok: true, redirect: "/admin" });
+    const res = NextResponse.json({ ok: true, redirect: landingPathForPermissions(activeMember.permissions) });
     res.cookies.set(MOD_COOKIE, token, {
       httpOnly: true,
       sameSite: "lax",

@@ -3,6 +3,7 @@ import { resolvePublicSlug } from "@/lib/site-content-store";
 import { SITE_URL } from "@/lib/site-url";
 import { isAdminHost, normaliseHost } from "@/lib/admin-host";
 import { actorFromModSession, findByPath, normaliseTeamPath } from "@/lib/team-access";
+import { landingPathForPermissions } from "@/lib/admin-landing";
 
 /**
  * mewmax.xyz/<slug> — team login path, admin-created custom page,
@@ -127,7 +128,7 @@ export async function GET(
       if (actor && actor.path === teamPath) {
         return new Response(null, {
           status: 302,
-          headers: { Location: "/admin", "Cache-Control": "no-store" },
+          headers: { Location: landingPathForPermissions(actor.permissions), "Cache-Control": "no-store" },
         });
       }
       return new Response(teamLoginHtml(teamPath), {

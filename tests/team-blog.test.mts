@@ -69,3 +69,17 @@ const refused = await sendTeamInviteEmail(invite, { RESEND_API_KEY: "k" }, async
 assert.equal(refused.sent, false);
 assert.match((refused as any).error, /domain not verified/);
 console.log("team invite email tests pass");
+
+// Landing: mods without control permissions never land on Growth.
+import { canOpenControl, landingPathForPermissions } from "../src/lib/admin-landing.ts";
+assert.equal(landingPathForPermissions(["blogs.view", "blogs.edit"]), "/admin/blog");
+assert.equal(landingPathForPermissions(["approvals.view"]), "/admin/portal");
+assert.equal(landingPathForPermissions(["posts.view"]), "/admin/forum");
+assert.equal(landingPathForPermissions(["overview.view"]), "/admin");
+assert.equal(landingPathForPermissions(["users.view"]), "/admin");
+assert.equal(canOpenControl(["blogs.publish"]), false);
+console.log("admin landing tests pass");
+assert.equal(landingPathForPermissions(["blogs.edit"]), "/admin/blog");
+assert.equal(canOpenControl(["settings.edit"]), true);
+assert.equal(canOpenControl(["users.manage"]), true);
+console.log("permission group view tests pass");
