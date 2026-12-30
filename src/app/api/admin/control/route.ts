@@ -121,7 +121,7 @@ const LINK_TARGETS: { label: string; group: string; url: string }[] = [
 ];
 
 export async function GET(req: Request) {
-  const auth = await requireAdmin(req, ["overview.view", "themes.view", "settings.view", "content.view", "users.view"]);
+  const auth = await requireAdmin(req, ["overview.view", "themes.view", "themes.publish", "settings.view", "settings.edit", "content.view", "content.edit", "content.delete", "users.view", "users.manage"]);
   if (!auth) return forbidden();
   const admin = auth.admin;
   const since30 = new Date(Date.now() - 30 * 86400000).toISOString();
@@ -218,10 +218,10 @@ export async function GET(req: Request) {
 
   const can = (permission: Permission) => hasPermission(auth.actor, permission);
   const showOverview = can("overview.view");
-  const showUsers = showOverview || can("users.view");
-  const showThemes = showOverview || can("themes.view");
-  const showSettings = showOverview || can("settings.view");
-  const showContent = showOverview || can("content.view");
+  const showUsers = showOverview || can("users.view") || can("users.manage");
+  const showThemes = showOverview || can("themes.view") || can("themes.publish");
+  const showSettings = showOverview || can("settings.view") || can("settings.edit");
+  const showContent = showOverview || can("content.view") || can("content.edit") || can("content.delete");
   return NextResponse.json({
     generatedAt: new Date().toISOString(),
     counts: showOverview ? {
