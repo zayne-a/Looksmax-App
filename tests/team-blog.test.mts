@@ -105,3 +105,27 @@ assert.match(blogRoute, /action === "save"[\s\S]*hasPermission\(auth\.actor, "bl
 assert.equal(hasPermission({kind:"mod",id:"1",name:"M",email:"m@x.com",permissions:["blogs.edit"]}, "blogs.edit"), true);
 assert.equal(hasPermission({kind:"mod",id:"1",name:"M",email:"m@x.com",permissions:["blogs.view"]}, "blogs.edit"), false);
 console.log("blog create permission tests pass");
+
+// Composer races (31 Dec 2026): publish reverted to draft by a stale
+// autosave, Saving looped, slug edits left duplicate drafts.
+import { isStalePostSave, preservedSaveStatus, readMinsFor } from "../src/lib/blog-store.ts";
+assert.equal(isStalePostSave({updatedAt:"2026-12-31T05:00:02.000Z"}, "2026-12-31T05:00:01.000Z"), true);
+assert.equal(isStalePostSave({updatedAt:"2026-12-31T05:00:01.000Z"}, "2026-12-31T05:00:01.000Z"), false);
+assert.equal(isStalePostSave({updatedAt:"2026-12-31T05:00:01.000Z"}, undefined), false);
+assert.equal(preservedSaveStatus({status:"live"}, "draft"), "live");
+assert.equal(preservedSaveStatus({status:"scheduled"}, "draft"), "scheduled");
+assert.equal(preservedSaveStatus({status:"draft"}, "draft"), "draft");
+assert.equal(preservedSaveStatus(null, "draft"), "draft");
+assert.equal(readMinsFor(Array(250).fill("word").join(" ")), 1);
+const composer = readFileSync(new URL("../src/app/admin/blog/page.tsx", import.meta.url), "utf8");
+assert.match(composer, /saveChainRef/);
+assert.match(composer, /actingRef/);
+assert.match(composer, /crypto\.randomUUID\(\)/);
+assert.match(composer, /Math\.round\(wordCount\(md\) \/ 200\)/);
+assert.doesNotMatch(composer, /savingRef/);
+assert.match(blogRoute, /isStalePostSave/);
+assert.match(blogRoute, /deleteDuplicateSlugObjects\(cleaned\.id, cleaned\.slug\)/);
+assert.match(blogRoute, /deleteDuplicateSlugObjects\(next\.id, next\.slug\)/);
+assert.match(composer, /switchPost/);
+assert.match(composer, /current\.id === payload\.id/);
+console.log("blog composer race tests pass");

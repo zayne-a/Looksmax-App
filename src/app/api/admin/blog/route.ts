@@ -3,7 +3,11 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/admin-api";
 import {
   adminBlogPosts,
+  deleteStoredPost,
+  isStalePostSave,
+  listStoredPosts,
   markdownToBlocks,
+  preservedSaveStatus,
   readMinsFor,
   saveStoredPost,
   slugify,
@@ -16,6 +20,18 @@ import { audit, clientIp, hasPermission, randomUUID } from "@/lib/team-access";
 
 const notFound = () => NextResponse.json({ error: "Not found" }, { status: 404 });
 const bad = (error: string) => NextResponse.json({ error }, { status: 400 });
+
+/** Delete every other stored object carrying this post id. Slug
+ *  renames and the old autosave race could leave the same post under
+ *  two slugs; the admin list dedupes by id and would hide the copy. */
+async function deleteDuplicateSlugObjects(id: string, keepSlug: string) {
+  const stored = await listStoredPosts();
+  await Promise.all(
+    stored
+      .filter((p) => p.id === id && p.slug !== keepSlug)
+      .map((p) => deleteStoredPost(p.slug))
+  );
+}
 
 function revalidateBlog(slug?: string) {
   for (const path of ["/blog", "/blog/feed.xml", "/sitemap.xml", ...(slug ? [`/blog/${slug}`] : [])]) {
@@ -131,20 +147,44 @@ export async function POST(req: Request) {
         ? (body.post as Record<string, unknown>)
         : {};
     const existing =
-      posts.find((p) => p.id === input.id || p.slug === input.slug) ?? null;
+      posts.find((p) => input.id && p.id === input.id) ??
+      posts.find((p) => p.slug === input.slug) ??
+      null;
+    // Stale autosave that started before publish landed: never let it
+    // overwrite the live row. Return the current row so the composer
+    // adopts live status instead of showing draft.
+    if (existing && isStalePostSave(existing, input.updatedAt)) {
+      return NextResponse.json({ ok: true, post: existing, stale: true });
+    }
+    if (
+      existing &&
+      (existing.status === "live" || existing.status === "scheduled") &&
+      !hasPermission(auth.actor, "blogs.publish")
+    ) {
+      return bad("Publish permission is needed to edit a live or scheduled post.");
+    }
     const cleaned = cleanPostInput(input, existing, auth.actor.email);
     if ("error" in cleaned) return bad(cleaned.error);
     // A mod without publish permission cannot save a post as live/scheduled.
+    cleaned.status = preservedSaveStatus(existing, cleaned.status);
+    if (cleaned.status !== "draft" && existing) {
+      cleaned.publishAt = existing.publishAt;
+    }
     if (
       (cleaned.status === "live" || cleaned.status === "scheduled") &&
-      !hasPermission(auth.actor, "blogs.publish")
+      !hasPermission(auth.actor, "blogs.publish") &&
+      existing?.status !== cleaned.status
     ) {
       cleaned.status = "draft";
+      cleaned.publishAt = null;
     }
     const clash = posts.find((p) => p.slug === cleaned.slug && p.id !== cleaned.id);
     if (clash) return bad(`/${cleaned.slug} already exists. Choose another slug.`);
     if (!(await saveStoredPost(cleaned)))
       return NextResponse.json({ error: "Could not save post. Private storage unavailable." }, { status: 503 });
+    // Slug renamed while drafting, or a duplicate from the old race:
+    // remove every other slug object for this post id.
+    await deleteDuplicateSlugObjects(cleaned.id, cleaned.slug);
     await audit(auth.actor.email, "blog.save", cleaned.slug, cleaned.status, ip);
     revalidateBlog(cleaned.slug);
     return NextResponse.json({ ok: true, post: cleaned });
@@ -174,6 +214,7 @@ export async function POST(req: Request) {
     };
     if (!(await saveStoredPost(next)))
       return NextResponse.json({ error: "Could not publish post." }, { status: 503 });
+    await deleteDuplicateSlugObjects(next.id, next.slug);
     await audit(auth.actor.email, `blog.${action}`, next.slug, next.publishAt ?? "", ip);
     revalidateBlog(next.slug);
     return NextResponse.json({ ok: true, post: next, url: `https://mewmax.xyz/blog/${next.slug}` });

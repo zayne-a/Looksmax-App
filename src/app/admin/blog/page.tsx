@@ -73,7 +73,7 @@ function wordCount(md: string): number {
 }
 
 function readMinsFor(md: string): number {
-  return Math.max(1, Math.ceil(wordCount(md) / 200));
+  return Math.max(1, Math.round(wordCount(md) / 200));
 }
 
 function todayIst(): string {
@@ -167,7 +167,10 @@ function normalizePost(raw: Record<string, unknown>): BlogPost {
 
 function blankPost(): BlogPost {
   return normalizePost({
-    id: "",
+    // Stable id from the first keystroke: autosaves update one post
+    // even while the slug is still being typed, never a new draft
+    // per slug.
+    id: crypto.randomUUID(),
     slug: "",
     title: "",
     description: "",
@@ -336,6 +339,26 @@ function PreviewBody({ md }: { md: string }) {
   return <div>{blocks}</div>;
 }
 
+/** Editable-fields fingerprint for dirty checks. Server-derived fields
+ *  (readMins, date, updated, blocks) are excluded: comparing them made
+ *  every saved post look dirty again, so autosave looped on Saving. */
+function fingerprint(post: BlogPost, keywords: string[]): string {
+  return JSON.stringify({
+    id: post.id,
+    slug: post.slug || slugify(post.title),
+    title: post.title,
+    description: post.description,
+    category: post.category,
+    hero: post.hero,
+    heroAlt: post.heroAlt,
+    keywords,
+    bodyMd: post.bodyMd,
+    faq: post.faq.filter(([q, a]) => q.trim() || a.trim()),
+    status: post.status,
+    publishAt: post.publishAt ?? null,
+  });
+}
+
 export default function BlogComposerPage() {
   const { token, actor, permissions, has, toast, confirm, promptText } =
     useAdmin();
@@ -361,7 +384,18 @@ export default function BlogComposerPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   // JSON of the last saved/loaded draft; autosave fires only past this.
   const baselineRef = useRef<string>("");
-  const savingRef = useRef(false);
+  // Saves are serialised through this chain, never dropped: a publish
+  // click during an in-flight autosave queues behind it instead of
+  // racing it (the autosave landing last used to revert live posts
+  // back to draft).
+  const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const actingRef = useRef(false);
+  const draftRef = useRef<BlogPost | null>(null);
+  const [isNewDraft, setIsNewDraft] = useState(false);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   const load = useCallback(async (): Promise<BlogPost[] | null> => {
     try {
@@ -391,7 +425,8 @@ export default function BlogComposerPage() {
     setDraft(post);
     setKeywordsText(post.keywords.join(", "));
     setScheduleInput(toIstInput(post.publishAt));
-    baselineRef.current = JSON.stringify(post);
+    baselineRef.current = fingerprint(post, post.keywords);
+    setIsNewDraft(!post.source);
     setSaveState("idle");
   }, []);
 
@@ -423,10 +458,9 @@ export default function BlogComposerPage() {
     };
   }, [keywordsText]);
 
-  const save = useCallback(
+  const doSave = useCallback(
     async (post: BlogPost, quiet = false): Promise<BlogPost | null> => {
-      if (!canEdit || savingRef.current) return null;
-      savingRef.current = true;
+      if (!canEdit) return null;
       setSaveState("saving");
       try {
         const payload = payloadFor(post);
@@ -459,25 +493,37 @@ export default function BlogComposerPage() {
             : [saved, ...current];
         });
         // Adopt server fields (id, updated, status) without clobbering
-        // anything typed while the save was in flight.
-        setDraft((d) => {
-          if (!d) return saved;
+        // anything typed while the save was in flight. If the editor
+        // switched to another post meanwhile, leave it untouched: the
+        // list above already carries the saved row.
+        const current = draftRef.current;
+        if (current && current.id === payload.id) {
           const typedDuringSave =
-            JSON.stringify(payloadFor(d)) !== JSON.stringify(payload);
-          const next = typedDuringSave
-            ? { ...d, id: saved.id, status: saved.status, updated: saved.updated }
-            : saved;
-          baselineRef.current = JSON.stringify(
-            typedDuringSave ? { ...payload, id: saved.id } : saved
+            fingerprint(current, payloadFor(current).keywords) !==
+            fingerprint(payload, payload.keywords);
+          setDraft(
+            typedDuringSave
+              ? {
+                  ...current,
+                  id: saved.id,
+                  status: saved.status,
+                  updated: saved.updated,
+                  updatedAt: saved.updatedAt,
+                  publishAt: saved.publishAt,
+                }
+              : saved
+          );
+          baselineRef.current = fingerprint(
+            typedDuringSave ? { ...payload, id: saved.id } : saved,
+            typedDuringSave ? payload.keywords : saved.keywords
           );
           if (!typedDuringSave) {
             setKeywordsText(saved.keywords.join(", "));
             setScheduleInput(toIstInput(saved.publishAt));
           }
-          return next;
-        });
+          setSaveState("saved");
+        }
         setError(null);
-        setSaveState("saved");
         if (!quiet) toast("Post saved.");
         return saved;
       } catch {
@@ -485,22 +531,54 @@ export default function BlogComposerPage() {
         setSaveState("error");
         if (!quiet) toast("Network error. The post was not saved.", "error");
         return null;
-      } finally {
-        savingRef.current = false;
       }
     },
     [canEdit, payloadFor, token, toast]
   );
 
+  const save = useCallback(
+    (post: BlogPost, quiet = false): Promise<BlogPost | null> => {
+      const run = saveChainRef.current.then(
+        () => doSave(post, quiet),
+        () => doSave(post, quiet)
+      );
+      saveChainRef.current = run.catch(() => null);
+      return run;
+    },
+    [doSave]
+  );
+
+  // Switching posts flushes a pending autosave first, so edits made
+  // inside the 900ms window are never dropped by the timer cleanup.
+  const switchPost = useCallback(
+    (post: BlogPost) => {
+      const current = draftRef.current;
+      if (
+        current &&
+        current.id !== post.id &&
+        canEdit &&
+        (current.title.trim() || current.bodyMd.trim()) &&
+        fingerprint(current, payloadFor(current).keywords) !==
+          baselineRef.current
+      ) {
+        void save(current, true);
+      }
+      openPost(post);
+    },
+    [canEdit, openPost, payloadFor, save]
+  );
+
   // Autosave: 900ms after edits, never on first load (baseline match).
   useEffect(() => {
-    if (!draft || !canEdit) return;
-    const current = JSON.stringify(payloadFor(draft));
+    if (!draft || !canEdit || actingRef.current) return;
+    const current = fingerprint(draft, payloadFor(draft).keywords);
     if (current === baselineRef.current) return;
     if (!draft.title.trim() && !draft.bodyMd.trim()) return;
     setSaveState("dirty");
     const timer = window.setTimeout(() => {
-      void save(draft, true);
+      // A publish/schedule/trash action owns the post now; a stale
+      // autosave must not land after it and revert the status.
+      if (!actingRef.current) void save(draft, true);
     }, 900);
     return () => window.clearTimeout(timer);
   }, [draft, keywordsText, canEdit, payloadFor, save]);
@@ -511,10 +589,19 @@ export default function BlogComposerPage() {
       extra: Record<string, unknown> = {}
     ): Promise<boolean> => {
       if (!draft) return false;
+      actingRef.current = true;
       let post = draft;
-      if (!post.id || JSON.stringify(payloadFor(post)) !== baselineRef.current) {
+      // Wait out any in-flight autosave, then save the latest edits,
+      // so the action below is always the last write.
+      await saveChainRef.current.catch(() => null);
+      if (
+        fingerprint(post, payloadFor(post).keywords) !== baselineRef.current
+      ) {
         const saved = await save(post, true);
-        if (!saved) return false;
+        if (!saved) {
+          actingRef.current = false;
+          return false;
+        }
         post = saved;
       }
       setBusy(action);
@@ -553,6 +640,7 @@ export default function BlogComposerPage() {
         return false;
       } finally {
         setBusy(null);
+        actingRef.current = false;
       }
     },
     [draft, load, openPost, payloadFor, save, token, toast]
@@ -826,7 +914,7 @@ export default function BlogComposerPage() {
             className={`${btnMint} disabled:cursor-not-allowed disabled:opacity-40`}
             disabled={!canEdit}
             title={canEdit ? "Create a new blog draft" : "Needs Create and edit blog drafts permission"}
-            onClick={() => openPost(blankPost())}
+            onClick={() => switchPost(blankPost())}
           >
             New post
           </button>
@@ -868,7 +956,7 @@ export default function BlogComposerPage() {
               <li key={post.id || post.slug}>
                 <button
                   type="button"
-                  onClick={() => openPost(post)}
+                  onClick={() => switchPost(post)}
                   className={`w-full rounded-2xl border px-4 py-3 text-left transition ${
                     draft?.id && draft.id === post.id
                       ? "border-[#5EEAD4]/60 bg-[#5EEAD4]/[0.07]"
@@ -963,7 +1051,8 @@ export default function BlogComposerPage() {
                       patch({
                         title,
                         slug:
-                          !draft.id &&
+                          isNewDraft &&
+                          !draft.source &&
                           (!draft.slug || draft.slug === slugify(draft.title))
                             ? slugify(title)
                             : draft.slug,
@@ -1379,7 +1468,7 @@ export default function BlogComposerPage() {
               type="button"
               className={`${btnMint} mt-5`}
               disabled={!canEdit}
-              onClick={() => openPost(blankPost())}
+              onClick={() => switchPost(blankPost())}
             >
               New post
             </button>

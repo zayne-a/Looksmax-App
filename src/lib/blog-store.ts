@@ -1,5 +1,6 @@
 import { BLOG_POSTS, type BlogBlock, type BlogPost } from "./blog.ts";
 import {
+  storeDelete,
   storeListJson,
   storePutBytes,
   storePutJson,
@@ -196,6 +197,36 @@ export async function saveStoredPost(post: StoredBlogPost): Promise<boolean> {
   return storePutJson(postKey(post.slug), post);
 }
 
+export async function deleteStoredPost(slug: string): Promise<boolean> {
+  return storeDelete(postKey(slug));
+}
+
+/** A save carrying an older updatedAt than the stored row is a stale
+ *  autosave that started before a publish/schedule/trash landed. */
+export function isStalePostSave(
+  existing: Pick<StoredBlogPost, "updatedAt">,
+  inputUpdatedAt: unknown
+): boolean {
+  return (
+    typeof inputUpdatedAt === "string" &&
+    inputUpdatedAt !== "" &&
+    existing.updatedAt > inputUpdatedAt
+  );
+}
+
+/** Saving edits never downgrades a live/scheduled/trashed post back
+ *  to draft; only the explicit publish/schedule/trash/restore
+ *  actions change status. */
+export function preservedSaveStatus(
+  existing: Pick<StoredBlogPost, "status"> | null,
+  requested: BlogStatus
+): BlogStatus {
+  if (existing && existing.status !== "draft" && requested === "draft") {
+    return existing.status;
+  }
+  return requested;
+}
+
 /** Seed bundled posts into R2 once, uploading data-URI heroes to the
  *  public media bucket when possible. Existing rows always win. */
 export async function seedExistingPosts(): Promise<StoredBlogPost[]> {
@@ -282,7 +313,12 @@ export async function adminBlogPosts(): Promise<StoredBlogPost[]> {
   const stored = await seedExistingPosts();
   const have = new Set(stored.map((p) => p.slug));
   const missing = BLOG_POSTS.filter((p) => !have.has(p.slug)).map(bundledAsStored);
-  return [...stored, ...missing].sort((a, b) =>
+  const byId = new Map<string, StoredBlogPost>();
+  for (const post of [...stored, ...missing]) {
+    const prev = byId.get(post.id);
+    if (!prev || post.updatedAt > prev.updatedAt) byId.set(post.id, post);
+  }
+  return [...byId.values()].sort((a, b) =>
     (b.publishAt ?? b.createdAt).localeCompare(a.publishAt ?? a.createdAt)
   );
 }
