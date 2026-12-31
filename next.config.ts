@@ -12,6 +12,11 @@ const nextConfig: NextConfig = {
       { source: "/guides/skincare-routine", destination: "/guides/skincare-routine-basics", permanent: true },
       { source: "/guides/mewing", destination: "/guides/mewing-guide", permanent: true },
       { source: "/guides/face-debloat", destination: "/guides/debloat-guide", permanent: true },
+      {
+        source: "/blog/mewmax-creator-programme-how-earning-works-duplicate-2",
+        destination: "/blog/mewmax-creator-programme-how-earning-works",
+        permanent: true,
+      },
     ];
   },
   // Long-cache public static assets; hashed Next chunks already
